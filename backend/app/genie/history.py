@@ -10,20 +10,35 @@ from langchain_core.messages import (
 
 Turn = list[BaseMessage]
 
+FIRST_CHAT = "first"
+"""The chat that a message goes to when it does not name one. Older chats have this id too."""
 
-async def load_turns(db: asyncpg.Pool, user_id: str) -> list[Turn]:
-    rows = await db.fetch("SELECT messages FROM chat_turns WHERE user_id = $1 ORDER BY id", user_id)
+
+async def list_chats(db: asyncpg.Pool, user_id: str) -> list[dict[str, Any]]:
+    """The user's chats, the last used one first. The title is the first message the user sent."""
+    rows = await db.fetch(
+        """
+        SELECT chat_id AS id, max(created_at) AS updated_at,
+               (array_agg(messages -> 0 -> 'data' ->> 'content' ORDER BY id))[1] AS title
+        FROM chat_turns WHERE user_id = $1 GROUP BY chat_id ORDER BY max(id) DESC
+        """,
+        user_id,
+    )
+    return [dict(row) for row in rows]
+
+
+async def load_turns(db: asyncpg.Pool, user_id: str, chat_id: str) -> list[Turn]:
+    rows = await db.fetch(
+        "SELECT messages FROM chat_turns WHERE user_id = $1 AND chat_id = $2 ORDER BY id", user_id, chat_id
+    )
     return [messages_from_dict(json.loads(row["messages"])) for row in rows]
 
 
-async def save_turn(db: asyncpg.Pool, user_id: str, turn: Turn) -> None:
+async def save_turn(db: asyncpg.Pool, user_id: str, chat_id: str, turn: Turn) -> None:
     await db.execute(
-        "INSERT INTO chat_turns (user_id, messages) VALUES ($1, $2::jsonb)", user_id, json.dumps(messages_to_dict(turn))
+        "INSERT INTO chat_turns (user_id, chat_id, messages) VALUES ($1, $2, $3::jsonb)",
+        user_id, chat_id, json.dumps(messages_to_dict(turn)),
     )
-
-
-async def clear(db: asyncpg.Pool, user_id: str) -> None:
-    await db.execute("DELETE FROM chat_turns WHERE user_id = $1", user_id)
 
 
 def tool_result(message: ToolMessage) -> dict[str, Any]:

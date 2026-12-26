@@ -1,12 +1,12 @@
 import { failure } from "./client";
 import type { ChatEvent, Message } from "./types";
 
-/** Sends one message to Genie and calls onEvent for each piece of the answer as it arrives. */
-export async function askGenie(message: string, onEvent: (event: ChatEvent) => void): Promise<void> {
+/** Sends one message to Genie in the given chat and calls onEvent for each piece of the answer as it arrives. */
+export async function askGenie(chat_id: string, message: string, onEvent: (event: ChatEvent) => void): Promise<void> {
   const response = await fetch("/api/twiggy/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ chat_id, message }),
   });
   if (!response.ok || !response.body) throw await failure(response);
 

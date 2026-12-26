@@ -16,26 +16,28 @@ from ..errors import AppError
 from . import history
 from .agent import gemini, run_turn
 
-router = APIRouter(prefix="/api/chat")
+router = APIRouter(prefix="/api")
 _busy: set[str] = set()
 _running: set[asyncio.Task[None]] = set()
 
 
 class ChatMessage(BaseModel):
     message: Annotated[str, StringConstraints(strip_whitespace=True), Field(min_length=1, max_length=1000)]
+    # The website makes up a new id when the user starts a new chat. It only has to be unique for that one user.
+    chat_id: Annotated[str, Field(pattern=r"^[\w-]{1,64}$")] = history.FIRST_CHAT
 
 
-@router.get("")
-async def read_chat(user: User, database: Db) -> list[dict[str, Any]]:
-    return history.for_website(await history.load_turns(database, user["id"]))
+@router.get("/chats")
+async def list_chats(user: User, database: Db) -> list[dict[str, Any]]:
+    return await history.list_chats(database, user["id"])
 
 
-@router.delete("", status_code=204)
-async def new_chat(user: User, database: Db) -> None:
-    await history.clear(database, user["id"])
+@router.get("/chats/{chat_id}")
+async def read_chat(chat_id: str, user: User, database: Db) -> list[dict[str, Any]]:
+    return history.for_website(await history.load_turns(database, user["id"], chat_id))
 
 
-@router.post("")
+@router.post("/chat")
 async def chat(
     body: ChatMessage, request: Request, user: User, database: Db, credentials: Credentials
 ) -> StreamingResponse:
@@ -50,7 +52,7 @@ async def chat(
     # login check as requests from outside. The host in the address is not used.
     turn = run_turn(
         database, user, credentials.credentials, body.message, llm=gemini(), mcp_url="http://twiggy/mcp",
-        transport=httpx2.ASGITransport(app=request.app),
+        chat_id=body.chat_id, transport=httpx2.ASGITransport(app=request.app),
     )
 
     async def work() -> None:

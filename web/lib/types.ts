@@ -18,6 +18,8 @@ export type CartLine = { dish_id: string; name: string; quantity: number; price:
 export type Cart = {
   restaurant_id: string | null;
   restaurant_name: string | null;
+  /** Missing in chats saved before ratings were added. */
+  restaurant_rating?: number | null;
   items: CartLine[];
   total: number;
   eta_minutes: number | null;
@@ -49,6 +51,16 @@ export type Order = {
   can_cancel: boolean;
 };
 
+/** One restaurant that a search found, with its best matching dishes. */
+export type RestaurantMatch = {
+  id: string;
+  name: string;
+  cuisine: string;
+  rating: number;
+  matching_dish_count: number;
+  dishes: { id: string; name: string; price: number; rating: number; eta_minutes: number }[];
+};
+
 /** What came back from one tool call. */
 export type ToolResult = { ok: boolean; data: Record<string, unknown> | null; error: string | null };
 
@@ -62,6 +74,9 @@ export type ToolPart = {
 };
 
 export type Message = { role: "user" | "assistant"; parts: ({ type: "text"; text: string } | ToolPart)[] };
+
+/** One saved chat in the list. The title is the first message the user sent in it. */
+export type Chat = { id: string; title: string; updated_at: string };
 
 /** What POST /api/chat streams back, one at a time. See backend/app/genie/agent.py. */
 export type ChatEvent =

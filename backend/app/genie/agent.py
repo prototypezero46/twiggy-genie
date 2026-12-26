@@ -46,14 +46,14 @@ def gemini() -> BaseChatModel:
 
 async def run_turn(
     db: asyncpg.Pool, user: dict[str, Any], token: str, text: str, *, llm: BaseChatModel, mcp_url: str,
-    transport: httpx2.AsyncBaseTransport | None = None,
+    chat_id: str = history.FIRST_CHAT, transport: httpx2.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[Event]:
     """Answer one message. Yields an event for each piece of text and each tool call, then saves the turn.
 
     With a `transport`, MCP requests go through it instead of the network.
     """
     started = time.monotonic()
-    past = await history.load_turns(db, user["id"])
+    past = await history.load_turns(db, user["id"], chat_id)
     turn: history.Turn = [HumanMessage(text)]
     said = [m.text for t in [*past, turn] for m in t if isinstance(m, HumanMessage)]
     system = SystemMessage(system_prompt(user, await carts.view(db, user)))
@@ -100,7 +100,7 @@ async def run_turn(
         # Keep what was already done, for example a changed cart, so the next turn knows about it.
         turn = _finished_part(turn)
         turn.append(AIMessage(error))
-    await history.save_turn(db, user["id"], turn)
+    await history.save_turn(db, user["id"], chat_id, turn)
 
     usage = [m.usage_metadata for m in turn if isinstance(m, AIMessage) and m.usage_metadata]
     yield {

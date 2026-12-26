@@ -128,6 +128,7 @@ class CartLine(BaseModel):
 class Cart(BaseModel):
     restaurant_id: str | None = None
     restaurant_name: str | None = None
+    restaurant_rating: float | None = None
     items: list[CartLine] = []
     total: int = Field(0, description="Rupees. There are no extra fees.")
     eta_minutes: int | None = None

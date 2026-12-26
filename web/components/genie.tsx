@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { addEvent, askGenie } from "@/lib/chat";
 import { api } from "@/lib/client";
-import type { Cart, Me, Message, Order, OrderPreview } from "@/lib/types";
+import type { Cart, Chat, Me, Message, Order, OrderPreview } from "@/lib/types";
+import { ChatList } from "./chat-list";
 import { Logo } from "./logo";
 import { PreviewCard } from "./preview-card";
 import { SidePanel } from "./side-panel";
@@ -19,6 +20,8 @@ const sameItems = (a: Cart, b: Cart | null) =>
   JSON.stringify(a.items.map((i) => [i.dish_id, i.quantity])) === JSON.stringify(b?.items.map((i) => [i.dish_id, i.quantity]));
 
 export function Genie({ me }: { me: Me }) {
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [chatId, setChatId] = useState(() => crypto.randomUUID() as string);
   const [messages, setMessages] = useState<Message[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [working, setWorking] = useState(false);
@@ -27,17 +30,22 @@ export function Genie({ me }: { me: Me }) {
   const [order, setOrder] = useState<Order | null>(null);
   const [panelError, setPanelError] = useState("");
   const [panelBusy, setPanelBusy] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);
+  /** What a small screen shows. A wide screen shows all three side by side. */
+  const [view, setView] = useState<"chats" | "chat" | "cart">("chat");
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
 
-  // The chat is saved by the backend. Load it when the page opens.
+  // The chats are saved by the backend. Continue the last one when the page opens.
   useEffect(() => {
-    api<Message[]>("/api/twiggy/chat")
-      .then(setMessages)
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setLoaded(true));
+    const open = async () => {
+      const saved = await api<Chat[]>("/api/twiggy/chats");
+      setChats(saved);
+      if (!saved[0]) return;
+      setMessages(await api<Message[]>(`/api/twiggy/chats/${saved[0].id}`));
+      setChatId(saved[0].id);
+    };
+    open().catch((cause: Error) => setError(cause.message)).finally(() => setLoaded(true));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -74,21 +82,36 @@ export function Genie({ me }: { me: Me }) {
     // Show the user's message, and an empty reply that fills up as events arrive.
     setMessages((old) => [...old, { role: "user", parts: [{ type: "text", text: text.trim() }] }, { role: "assistant", parts: [] }]);
     try {
-      await askGenie(text.trim(), (event) => setMessages((old) => [...old.slice(0, -1), addEvent(old.at(-1)!, event)]));
+      await askGenie(chatId, text.trim(), (event) => setMessages((old) => [...old.slice(0, -1), addEvent(old.at(-1)!, event)]));
     } catch (cause) {
       setError((cause as Error).message);
     }
     setWorking(false);
+    // A new chat joins the list after its first answer, and a continued one moves to the top.
+    api<Chat[]>("/api/twiggy/chats").then(setChats).catch(() => {});
   };
 
-  const newChat = async () => {
+  const newChat = () => {
+    setChatId(crypto.randomUUID());
+    setMessages([]);
+    setError("");
+    setView("chat");
+    input.current?.focus();
+  };
+
+  const openChat = async (id: string) => {
+    setView("chat");
+    if (id === chatId) return;
+    // While `loaded` is false nothing can be sent and no other chat can be opened, so two chats never mix.
+    setLoaded(false);
+    setError("");
     try {
-      await api("/api/twiggy/chat", "DELETE");
-      setMessages([]);
-      setError("");
+      setMessages(await api<Message[]>(`/api/twiggy/chats/${id}`));
+      setChatId(id);
     } catch (cause) {
       setError((cause as Error).message);
     }
+    setLoaded(true);
   };
 
   const change = async (request: () => Promise<unknown>) => {
@@ -113,18 +136,22 @@ export function Genie({ me }: { me: Me }) {
     <div className="flex h-dvh flex-col">
       <header className="flex items-center justify-between gap-3 bg-leaf px-4 py-3 text-white sm:px-6">
         <Logo />
-        <nav className="flex items-center gap-4 text-sm font-medium">
-          {messages.length > 0 && <button className="cursor-pointer hover:underline" disabled={working} onClick={newChat}>New chat</button>}
-          <Link className="hover:underline" href="/profile">Profile</Link>
+        <nav className="flex items-center gap-4 text-sm font-medium whitespace-nowrap">
+          <button className="cursor-pointer hover:underline lg:hidden" aria-expanded={view === "chats"} onClick={() => setView(view === "chats" ? "chat" : "chats")}>Chats</button>
+          {messages.length > 0 && <button className="cursor-pointer hover:underline" disabled={working || !loaded} onClick={newChat}>New chat</button>}
+          <Link className="hidden hover:underline sm:block" href="/profile">Profile</Link>
           <button className="hidden cursor-pointer hover:underline sm:block" onClick={logOut}>Log out</button>
-          <button className="cursor-pointer rounded-lg bg-lime px-3 py-1.5 text-leaf lg:hidden" aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
-            {panelOpen ? "Chat" : `Cart${count ? ` ${count}` : ""}`}
+          <button className="cursor-pointer rounded-lg bg-lime px-3 py-1.5 text-leaf lg:hidden" aria-expanded={view === "cart"} onClick={() => setView(view === "cart" ? "chat" : "cart")}>
+            {view === "cart" ? "Chat" : `Cart${count ? ` ${count}` : ""}`}
           </button>
         </nav>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <main className={`min-w-0 flex-1 flex-col ${panelOpen ? "hidden lg:flex" : "flex"}`}>
+        <aside className={`w-full overflow-y-auto border-line p-5 lg:block lg:w-64 lg:border-r ${view === "chats" ? "block" : "hidden"}`}>
+          <ChatList chats={chats} current={chatId} disabled={working || !loaded} onOpen={openChat} />
+        </aside>
+        <main className={`min-w-0 flex-1 flex-col ${view === "chat" ? "flex" : "hidden lg:flex"}`}>
           <div className="flex-1 overflow-y-auto px-4 sm:px-6">
             <div className="mx-auto max-w-2xl space-y-6 py-6" aria-live="polite">
               {loaded && messages.length === 0 && (
@@ -196,13 +223,16 @@ export function Genie({ me }: { me: Me }) {
             </div>
           </form>
         </main>
-        <aside className={`w-full overflow-y-auto border-line p-5 lg:block lg:w-88 lg:border-l ${panelOpen ? "block" : "hidden"}`}>
+        <aside className={`w-full overflow-y-auto border-line p-5 lg:block lg:w-88 lg:border-l ${view === "cart" ? "block" : "hidden"}`}>
           <SidePanel
             cart={cart} order={order} error={panelError} busy={panelBusy || working}
             onQuantity={(dish_id, quantity) => change(() => api("/api/twiggy/cart/items", "POST", { dish_id, quantity, mode: "set" }))}
             onCancel={(id) => change(() => api(`/api/twiggy/orders/${id}/cancel`, "POST"))}
           />
-          <button className="mt-8 cursor-pointer font-medium underline sm:hidden" onClick={logOut}>Log out</button>
+          <div className="mt-8 flex gap-5 font-medium underline sm:hidden">
+            <Link href="/profile">Profile</Link>
+            <button className="cursor-pointer underline" onClick={logOut}>Log out</button>
+          </div>
         </aside>
       </div>
     </div>

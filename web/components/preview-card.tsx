@@ -1,5 +1,6 @@
 import { rupees } from "@/lib/client";
 import type { OrderPreview } from "@/lib/types";
+import { Rating } from "./rating";
 
 export function PreviewCard({ preview, onYes, onChange }: {
   preview: OrderPreview;
@@ -11,7 +12,10 @@ export function PreviewCard({ preview, onYes, onChange }: {
     <section aria-label="Order preview" className="max-w-md overflow-hidden rounded-xl border border-line bg-card">
       <header className="flex items-baseline justify-between gap-3 bg-leaf px-4 py-3 text-white">
         <h3 className="font-display text-lg font-semibold">{preview.cart.restaurant_name}</h3>
-        <span className="shrink-0 text-lime">{preview.eta_minutes} min</span>
+        <span className="flex shrink-0 gap-3 text-lime">
+          {preview.cart.restaurant_rating != null && <Rating value={preview.cart.restaurant_rating} />}
+          <span>{preview.eta_minutes} min</span>
+        </span>
       </header>
       <ul className="px-4 pt-3">
         {preview.cart.items.map((item) => (
