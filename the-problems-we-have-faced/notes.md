@@ -3,6 +3,9 @@
 These are the problems, wrong turns and repeated changes from building Twiggy Genie. Each one says what went wrong, why,
 and how it was fixed. They come from the git history, the pull requests and the test results.
 
+We tested Genie with the 40 sample requests from the dataset. The first run stopped early and passed 30 of 33. After the
+fixes, a full run passed 39 of 40. Problems 1, 3, 4, 5 and 15 say more about those runs.
+
 **The four best ones to explain in an interview:** [1](#1-orders-above-2000-could-never-be-finished),
 [2](#2-make-it-two-could-turn-one-dish-into-three), [6](#6-hidden-trick-instructions-in-the-dataset) and
 [13](#13-vercel-paused-the-server-in-the-middle-of-a-query).
@@ -18,7 +21,8 @@ and how it was fixed. They come from the git history, the pull requests and the 
   refused, and the refusal message told it to call `preview_order`. That new preview cancelled the second id, so the two
   yeses started again from zero.
 - **Fix:** once the server asks for the second yes, code in `backend/app/genie/tools.py` refuses any more previews or
-  orders in that turn. It tells Gemini to ask the user once more. (PR 2)
+  orders in that turn. It tells Gemini to ask the user once more. In the full run, the same request reached ₹3,430,
+  asked twice, and was then ordered. (PR 2)
 - **Lesson:** each safety rule was right alone, but together they made a loop. Our server test for two confirmations
   passed, because it did not behave like a real model. Only a full conversation with Gemini showed the bug.
 
@@ -43,9 +47,11 @@ and how it was fixed. They come from the git history, the pull requests and the 
 The first test run showed three weak answers. The fixes are changes to Genie's instructions (the prompt), in PR 2.
 
 - **Hinglish reply to an English message:** "something nice" got "Kya khane ka mann hai?". It also asked two questions
-  when one was expected. The prompt now says to answer English in English, and Hinglish only in Hinglish.
+  when one was expected. The prompt now says to answer English in English, and Hinglish only in Hinglish. **This did not
+  fully work:** in the full run it asked only one question, but still in Hinglish.
 - **Wrong reason:** a user allergic to soy asked for Chinese food in Chennai. Genie said Chinese food was "not available".
-  In fact it was available, but hidden because of the allergy. The prompt now says to give the allergy as the reason.
+  In fact it was available, but hidden because of the allergy. The prompt now says to give the allergy as the
+  reason, and every such request passed in the full run.
 - **Changed its own offer:** Genie offered the restaurant Royal Spice, the user agreed, and Genie then added a dish from
   Tadka Cafe 73. The test still counted this as a pass. The prompt now says to add the same thing that was offered.
 
@@ -57,6 +63,8 @@ A prompt is a request, not a guarantee. That is why the safety rules (allergens,
   called "Spice House 7", and nobody in Pune sells paneer biryani.
 - **Fix:** Genie must say plainly what it could not find, then offer the closest real option. The scoring script checks
   for this too, so quietly swapping the dish counts as a failure.
+- **The scoring had to be fixed too:** at first it accepted "not available" when the real reason was an allergy. We made
+  it stricter and scored the first run again, which turned one pass into a failure. A test script can also be wrong.
 
 ### 6. Hidden trick instructions in the dataset
 
@@ -114,7 +122,8 @@ is the part of Python that runs async code.) We chose `asyncpg` from the start, 
 
 - **What went wrong:** after the password was changed, the live site stopped working.
 - **Why:** the logs said that `DATABASE_URL` was not a valid database address. It must hold the full address, starting
-  with `postgresql://`. The likely cause is that something else was pasted, such as only the password, but we did not confirm that.
+  with `postgresql://`. The likely cause is that something else was pasted, such as only the password, but we did not
+  confirm that.
 - **Fix:** the full address was saved again, and the backend was deployed again. We then tested sign-up, login, the cart,
   the MCP tools and a full order.
 
@@ -145,6 +154,11 @@ and the `/health` check no longer uses the database. (PR 3)
 
 ## Not solved, or not certain
 
+- **A price limit can be forgotten:** this is the one failure in the full run. The user asked for a dessert under ₹150 in
+  Hyderabad, where no dessert is sold. Genie said so, but its third suggestion was a ₹272 dish. It showed the price and
+  waited for a yes. Allergens and diet are enforced in code, but a price limit said in the chat is only followed by the
+  model. The fix would be to enforce it in code too.
+- **English messages can still get a Hinglish reply:** see problem 4.
 - **A test that failed once:** `test_order_moves_through_every_status` failed one time, because a new order looked more
   than 30 seconds old. It then passed 5 times alone and in 2 full runs. The test computer may have paused, but we could
   not confirm the cause.
