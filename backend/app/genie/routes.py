@@ -25,6 +25,9 @@ class ChatMessage(BaseModel):
     message: Annotated[str, StringConstraints(strip_whitespace=True), Field(min_length=1, max_length=1000)]
     # The website makes up a new id when the user starts a new chat. It only has to be unique for that one user.
     chat_id: Annotated[str, Field(pattern=r"^[\w-]{1,64}$")] = history.FIRST_CHAT
+    dish_id: Annotated[
+        str | None, Field(max_length=20, description="The user clicked this dish. It is chosen without using Gemini.")
+    ] = None
 
 
 @router.get("/chats")
@@ -42,7 +45,7 @@ async def chat(
     body: ChatMessage, request: Request, user: User, database: Db, credentials: Credentials
 ) -> StreamingResponse:
     """Send a message to Genie. The answer is a stream of server-sent events, one JSON object each."""
-    if not settings.gemini_api_key:
+    if not body.dish_id and not settings.gemini_api_key:
         raise AppError("NO_GEMINI_KEY", "GEMINI_API_KEY is not set. See backend/.env.example.", 503)
     if user["id"] in _busy:
         raise AppError("BUSY", "Genie is still answering your last message.", 409)
@@ -51,8 +54,8 @@ async def chat(
     # The MCP server is part of this same app, so requests to /mcp are handed to the app directly. They pass the same
     # login check as requests from outside. The host in the address is not used.
     turn = run_turn(
-        database, user, credentials.credentials, body.message, llm=gemini(), mcp_url="http://twiggy/mcp",
-        chat_id=body.chat_id, transport=httpx2.ASGITransport(app=request.app),
+        database, user, credentials.credentials, body.message, llm=None if body.dish_id else gemini(), mcp_url="http://twiggy/mcp",
+        chat_id=body.chat_id, dish_id=body.dish_id, transport=httpx2.ASGITransport(app=request.app),
     )
 
     async def work() -> None:

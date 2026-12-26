@@ -1,9 +1,16 @@
 import { rupees } from "@/lib/client";
-import type { RestaurantMatch } from "@/lib/types";
+import type { Cart, DishMatch, RestaurantMatch } from "@/lib/types";
 import { Rating } from "./rating";
 
 /** Every restaurant a search found, with its rating and the dishes it offers for that search. */
-export function RestaurantList({ restaurants, total }: { restaurants: RestaurantMatch[]; total: number }) {
+export function RestaurantList({ restaurants, total, cart, busy, onChoose }: {
+  restaurants: RestaurantMatch[];
+  total: number;
+  cart: Cart | null;
+  busy: boolean;
+  onChoose: (dish: DishMatch, place: RestaurantMatch) => void;
+}) {
+  const inCart = (dish: DishMatch) => cart?.items.some((item) => item.dish_id === dish.id) ?? false;
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-card text-ink">
       <ul className="divide-y divide-line">
@@ -18,9 +25,15 @@ export function RestaurantList({ restaurants, total }: { restaurants: Restaurant
               <p className="text-quiet">{place.cuisine}</p>
               <ul className="mt-1.5 space-y-1">
                 {place.dishes.map((dish) => (
-                  <li key={dish.id} className="flex justify-between gap-3">
-                    <span className="min-w-0">{dish.name} <span className="whitespace-nowrap text-quiet"><Rating value={dish.rating} />, {dish.eta_minutes} min</span></span>
+                  <li key={dish.id} className="flex items-center justify-between gap-3">
+                    <span className="min-w-0 flex-1">{dish.name} <span className="whitespace-nowrap text-quiet"><Rating value={dish.rating} />, {dish.eta_minutes} min</span></span>
                     <span className="shrink-0 tabular-nums">{rupees(dish.price)}</span>
+                    <button
+                      className="button-quiet w-20 shrink-0 px-0 py-1 disabled:opacity-60" disabled={busy || inCart(dish)}
+                      aria-label={`${inCart(dish) ? "Chosen" : "Choose"}: ${dish.name}, ${rupees(dish.price)}, ${place.name}`} onClick={() => onChoose(dish, place)}
+                    >
+                      {inCart(dish) ? "Chosen" : "Choose"}
+                    </button>
                   </li>
                 ))}
               </ul>
