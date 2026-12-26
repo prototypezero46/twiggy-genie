@@ -64,8 +64,8 @@ def _me(user: dict[str, Any]) -> Me:
 
 
 @app.get("/health")
-async def health(database: Db) -> dict[str, str]:
-    await database.fetchval("SELECT 1")
+async def health() -> dict[str, str]:
+    """The server only starts once the database is ready. The host calls this every few seconds, so it doesn't query."""
     return {"status": "ok"}
 
 

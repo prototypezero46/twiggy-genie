@@ -43,6 +43,30 @@ npm run dev
 
 Open http://localhost:3000 and create an account.
 
+## Put it online
+
+These three free plans were enough when this was written (December 2026).
+
+| Part | Host | Limits of the free plan |
+| --- | --- | --- |
+| Database | [Neon](https://neon.com/docs/introduction/plans) | 1 GB, and about 400 hours awake a month. Sleeps after 5 idle minutes and wakes by itself |
+| Backend, `/mcp` and Genie | [Render](https://render.com/docs/free) | Sleeps after 15 minutes without a request. The next request then waits about a minute |
+| Website | [Vercel](https://vercel.com/docs/plans/hobby) | Personal use only. A streamed reply can last up to 5 minutes |
+
+1. **Neon:** create a project in the Singapore region, press **Connect** and copy the connection string.
+2. **Render:** press **New > Blueprint** and connect this repository. `render.yaml` fills in the settings. Paste the
+   connection string as `DATABASE_URL` and a new Gemini key as `GEMINI_API_KEY`, then deploy. The first start creates the
+   tables and loads the dataset. `https://<your-service>.onrender.com/health` answers `{"status":"ok"}` when it is ready.
+3. **Vercel:** import this repository, set **Root Directory** to `web`, and add the environment variable `TWIGGY_API_URL`
+   with the Render address. Then deploy.
+
+Keys are typed into the hosts' own settings and never go in this repository. All three parts run in Singapore, so they
+are close to each other.
+
+To keep the backend awake, a free uptime monitor can open `/health` every 5 or 10 minutes. One service that never sleeps
+uses about 744 of Render's 750 free hours a month, so don't run a second free service in the same workspace. `/health`
+does not touch the database, and the order simulator stops when no order is on its way, so Neon can still sleep.
+
 ## Get a test token
 
 ```sh
