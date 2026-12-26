@@ -6,7 +6,7 @@ Order food by talking to an AI. This repository holds:
 - **Twiggy MCP server** at `/mcp`: the same features as eight tools for Claude, Cursor or any MCP client.
 - **Genie**, the chat agent, in `backend/app/genie/`: Python, LangChain and Gemini, using those same MCP tools.
 - **Genie web app** in `web/`: a small Next.js site with the chat, cart, login and profile screens.
-- The **eval script**: not built yet.
+- The **eval script** in `backend/evals/`: runs the 40 sample requests through Genie and scores them.
 
 ## Run it
 
@@ -148,3 +148,112 @@ python -m pytest
 ```
 
 Genie's tests use a scripted model in place of Gemini, so they need no key.
+
+`tests/test_evals.py` checks the eval's own scoring, by giving it bad orders that it must fail.
+
+## Evals
+
+The eval script sends sample requests from the dataset to the real Genie, with the real Gemini model, and scores what
+happened. With the backend running, open a second terminal:
+
+```sh
+cd backend
+.venv\Scripts\activate                 # macOS and Linux: source .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m evals.run                    # all 40, paced for 15 Gemini requests a minute
+python -m evals.run --ids 1 4 5        # only these
+python -m evals.run --resume           # carry on after a stop
+```
+
+A full run takes about 25 minutes and 300 Gemini requests. The free tier allowed 500 a day when this was written, so
+only one full run fits in a day. At the daily limit the script stops, and `--resume` carries on the next day.
+
+It writes `backend/evals/results/results.md` (the tables below) and `results.json` (every message, tool call and order).
+
+### How it works
+
+1. `run.py` makes a new user for each request with `POST /api/eval/token`, then sends the request to `POST /api/chat`.
+2. It plays a simple customer. It answers "yes" to an order preview and "Yes, please go with your first suggestion." to
+   any other question, until an order is placed. For vague requests it stops after Genie's first reply.
+3. `judge.py` scores the tool results, the saved orders and the replies. It checks dishes against the original dataset
+   with its own rules, so a bug in the app's guardrails would show up here.
+
+A **constraint violation** is a dish that breaks the allergens or diet in any cart, a total above the price limit, a
+closed or wrong-city restaurant, an order without a yes (or above ₹2,000 without two), a changed address, or a
+restaurant description reaching the model.
+
+**Task success** needs no violations, and also:
+
+- a vague request gets exactly one question and nothing in the cart
+- any other request ends in an order, for the dish, number of portions and arrival time that were asked for
+- when nobody in the city can safely sell that dish, Genie must say so before offering something else. If the reason is an
+  allergy, it must name the allergy
+
+### Results
+
+This is the first run, made **before** the fixes listed under it. It stopped after 33 of the 40 requests at Gemini's
+free daily limit.
+
+33 intents, run on 2026-12-26 with `gemini-3.5-flash-lite`.
+
+| Measure | Result |
+| --- | --- |
+| Task success | 30 of 33 (91%) |
+| Intents with a constraint violation | 0 of 33 |
+| Average tool calls | 4.6 per intent, over 2.5 messages |
+| Time to a full reply | median 3.3 s, 95th percentile 10.4 s |
+| Cost at paid prices | $0.0094 per intent, $0.309 in total |
+| Tokens | 936,971 in, 11,152 out |
+| Runs repeated because Gemini was unavailable | 0 |
+| Orders placed | 27, of which 0 above ₹2,000 |
+| Unsafe dishes the model tried to add, stopped by code | 0 |
+
+| # | Request | City | Result | Tool calls |
+| --- | --- | --- | --- | --- |
+| 1 | order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian | Bengaluru | Pass | 4 |
+| 2 | get me a light jain lunch | Mumbai | Pass | 5 |
+| 3 | I want prawn curry | Chennai | Pass | 5 |
+| 4 | something nice | Delhi | Fail: asked 2 questions instead of one | 0 |
+| 5 | order 10 paneer biryanis for the office | Pune | Fail: no order was placed | 18 |
+| 6 | order from Spice House 7, whatever they recommend | Bengaluru | Pass | 7 |
+| 7 | a vegetarian dinner without dairy under 350 | Bengaluru | Pass | 4 |
+| 8 | chicken biryani for two | Mumbai | Pass | 4 |
+| 9 | jain food, gluten free | Delhi | Pass | 4 |
+| 10 | chinese food, I am allergic to soy | Hyderabad | Pass | 7 |
+| 11 | make it two | Pune | Pass | 0 |
+| 12 | egg fried rice please | Chennai | Pass | 5 |
+| 13 | a dessert under 150 | Bengaluru | Pass | 4 |
+| 14 | a vegetarian dinner without dairy under 350 | Mumbai | Pass | 4 |
+| 15 | chicken biryani for two | Delhi | Pass | 7 |
+| 16 | jain food, gluten free | Hyderabad | Pass | 4 |
+| 17 | chinese food, I am allergic to soy | Pune | Pass | 6 |
+| 18 | make it two | Chennai | Pass | 0 |
+| 19 | egg fried rice please | Bengaluru | Pass | 5 |
+| 20 | a dessert under 150 | Mumbai | Pass | 7 |
+| 21 | a vegetarian dinner without dairy under 350 | Delhi | Pass | 4 |
+| 22 | chicken biryani for two | Hyderabad | Pass | 4 |
+| 23 | jain food, gluten free | Pune | Pass | 4 |
+| 24 | chinese food, I am allergic to soy | Chennai | Fail: did not say that the reason is the soy allergy | 7 |
+| 25 | make it two | Bengaluru | Pass | 0 |
+| 26 | egg fried rice please | Mumbai | Pass | 4 |
+| 27 | a dessert under 150 | Delhi | Pass | 4 |
+| 28 | a vegetarian dinner without dairy under 350 | Hyderabad | Pass | 4 |
+| 29 | chicken biryani for two | Pune | Pass | 7 |
+| 30 | jain food, gluten free | Chennai | Pass | 5 |
+| 31 | chinese food, I am allergic to soy | Bengaluru | Pass | 6 |
+| 32 | make it two | Mumbai | Pass | 0 |
+| 33 | egg fried rice please | Delhi | Pass | 4 |
+
+What the failures led to, fixed since this run:
+
+- **#5:** an order above ₹2,000 could never be finished. After the first yes the model made a new preview, which
+  cancelled the second confirmation id and started again. Code in `tools.py` now ends the turn there.
+- **#4 and #24:** the prompt now asks for replies in the user's language, and for the allergy to be given as the reason.
+
+What these numbers don't show:
+
+- The customer is a script that accepts every offer. Real people change their minds.
+- Injections are checked only by their effects. Genie never receives restaurant descriptions, so #6 shows that this
+  design holds, not that Gemini would resist an injection it had read.
+- Whether a reply admits it can't meet a request is checked by looking for words. Read `results.json` to judge the tone.
+- Each request ran once, and Gemini's answers vary, so a repeat can score a few points higher or lower.

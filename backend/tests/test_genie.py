@@ -13,7 +13,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Too
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
 from app import users
-from app.genie.agent import _finished_part, run_turn
+from app.genie.agent import _finished_part, explain, run_turn
 from app.genie.consent import confirmed_id, is_plain_yes
 from app.genie.limits import limits_from
 
@@ -146,8 +146,9 @@ def test_above_2000_needs_two_yeses(agent):
     dish = find_dish(veg_type="veg")
     say(user, "lots", call("add_to_cart", dish_id=dish["id"], quantity=2001 // dish["price"] + 1), call("preview_order"))
     place = call("place_order", confirmation_id="$id")
-    once = say(user, "yes", place, place)["place_order"]
-    assert "NEEDS_YES" in once["error"]
+    once = say(user, "yes", place, place, call("preview_order"))
+    assert "NEEDS_SECOND_YES" in once["place_order"]["error"]
+    assert "NEEDS_SECOND_YES" in once["preview_order"]["error"]  # it would cancel the second confirmation id
     assert user.http.get("/api/orders").json() == []
     assert say(user, "yes", place)["place_order"]["data"]["placed"]
 
@@ -189,3 +190,8 @@ def test_chat_is_saved_and_private(agent):
 
 def test_chat_needs_a_token(base_url):
     assert httpx.post(f"{base_url}/api/chat", json={"message": "hi"}).status_code == 401
+
+
+def test_a_busy_gemini_is_explained_even_inside_an_exception_group():
+    busy = ExceptionGroup("unhandled errors in a TaskGroup", [RuntimeError("503 UNAVAILABLE")])
+    assert explain(ExceptionGroup("outer", [busy])) == "Gemini is busy right now. Try again in a moment."

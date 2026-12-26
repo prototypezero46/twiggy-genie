@@ -119,6 +119,9 @@ def _finished_part(turn: history.Turn) -> history.Turn:
 
 
 def explain(cause: BaseException) -> str:
+    # The MCP client's task groups wrap whatever went wrong in an ExceptionGroup, which hides the real message.
+    while isinstance(cause, BaseExceptionGroup):
+        cause = cause.exceptions[0]
     text = str(cause)
     if "RESOURCE_EXHAUSTED" in text or "429" in text:
         return "Genie has hit its Gemini usage limit. Wait a minute and try again."
