@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { addEvent, askGenie } from "@/lib/chat";
+import { foldChoices, latestOptions } from "@/lib/choices";
 import { api } from "@/lib/client";
-import type { Cart, Chat, Me, Message, Order, OrderPreview } from "@/lib/types";
+import type { Cart, Chat, DishMatch, Me, Message, Order, OrderPreview, RestaurantMatch } from "@/lib/types";
 import { ChatList } from "./chat-list";
 import { Logo } from "./logo";
 import { PreviewCard } from "./preview-card";
@@ -80,7 +81,7 @@ export function Genie({ me }: { me: Me }) {
     setError("");
     setWorking(true);
     // Show the user's message, and an empty reply that fills up as events arrive.
-    setMessages((old) => [...old, { role: "user", parts: [{ type: "text", text: text.trim() }] }, { role: "assistant", parts: [] }]);
+    setMessages((old) => [...old, { role: "user", parts: [{ type: "text", text: text.trim() }] }, { role: "assistant", parts: [], choice: dishId !== undefined }]);
     try {
       await askGenie(chatId, text.trim(), (event) => setMessages((old) => [...old.slice(0, -1), addEvent(old.at(-1)!, event)]), dishId);
     } catch (cause) {
@@ -90,6 +91,8 @@ export function Genie({ me }: { me: Me }) {
     // A new chat joins the list after its first answer, and a continued one moves to the top.
     api<Chat[]>("/api/twiggy/chats").then(setChats).catch(() => {});
   };
+
+  const choose = (dish: DishMatch, place: RestaurantMatch) => send(`I'd like ${dish.name} from ${place.name}`, dish.id);
 
   const newChat = () => {
     setChatId(crypto.randomUUID());
@@ -130,6 +133,8 @@ export function Genie({ me }: { me: Me }) {
     window.location.assign("/login");
   };
 
+  const shown = foldChoices(messages);
+  const options = latestOptions(messages);
   const count = cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
 
   return (
@@ -165,8 +170,8 @@ export function Genie({ me }: { me: Me }) {
                   </div>
                 </div>
               )}
-              {messages.map((message, index) => {
-                const last = index === messages.length - 1;
+              {shown.map((message, index) => {
+                const last = index === shown.length - 1;
                 return message.role === "user" ? (
                   <p key={index} className="ml-auto w-fit max-w-[85%] rounded-xl bg-leaf-soft px-4 py-2.5 whitespace-pre-wrap">
                     {message.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}
@@ -182,15 +187,18 @@ export function Genie({ me }: { me: Me }) {
                       const preview = part.name === "preview_order" && part.result?.ok
                         ? (part.result.data as OrderPreview) : undefined;
                       const newest = !message.parts.slice(i + 1).some((p) => p.type === "tool" && p.name === "preview_order");
-                      const orderable = last && newest && !working && preview && sameItems(preview.cart, cart);
                       return (
                         <div key={i} className="space-y-3">
                           <ToolStep
-                            part={part} active={last && working} cart={cart} busy={working || !loaded}
-                            onChoose={(dish, place) => send(`I'd like ${dish.name} from ${place.name}`, dish.id)}
+                            part={part} active={last && working} cart={cart} busy={working || !loaded} onChoose={choose}
                           />
                           {preview && newest && (
-                            <PreviewCard preview={preview} onYes={orderable ? () => send(YES) : undefined} onChange={() => input.current?.focus()} />
+                            <PreviewCard
+                              preview={preview} cart={cart} options={options} busy={working || !loaded}
+                              onYes={working || sameItems(preview.cart, cart) ? () => send(YES) : undefined}
+                              onChoose={last && !message.parts.some((p) => p.type === "tool" && p.name === "place_order") ? choose : undefined}
+                              onType={() => input.current?.focus()}
+                            />
                           )}
                         </div>
                       );
@@ -198,7 +206,7 @@ export function Genie({ me }: { me: Me }) {
                   </div>
                 );
               })}
-              {working && messages.at(-1)?.parts.length === 0 && <p className="working text-sm text-quiet">Genie is thinking</p>}
+              {working && messages.at(-1)?.parts.length === 0 && <p className="working text-sm text-quiet">{messages.at(-1)?.choice ? "Updating your order" : "Genie is thinking"}</p>}
               {error && <p role="alert" className="rounded-lg bg-alarm-soft px-3 py-2 text-alarm">{error}</p>}
               <div ref={end} />
             </div>
