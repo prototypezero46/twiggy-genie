@@ -3,3 +3,5 @@ uvicorn[standard]>=0.58,<1
 mcp>=2.4,<3
 asyncpg>=0.30,<1
 argon2-cffi>=25,<26
+langchain-core>=1.9,<2
+langchain-google-genai>=4.6,<5

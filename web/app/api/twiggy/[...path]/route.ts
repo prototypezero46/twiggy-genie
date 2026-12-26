@@ -1,11 +1,12 @@
 import { sessionToken, twiggy, unavailable } from "@/lib/twiggy";
 
-// Only what the page needs. Placing an order goes through the chat, where the user's yes is checked.
+// The browser calls this route, and this route calls the Python backend with the user's token.
+// Only what the page needs is allowed. Placing an order goes through the chat, where the user's yes is checked.
 const ALLOWED = [
   /^GET (me|cart|orders)$/,
   /^PATCH me$/,
   /^POST cart\/items$/,
-  /^DELETE cart$/,
+  /^(GET|POST|DELETE) chat$/,
   /^POST orders\/ord_[0-9a-f]+\/cancel$/,
 ];
 
@@ -15,7 +16,8 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   try {
     const body = request.method === "GET" ? undefined : (await request.text()) || undefined;
     const response = await twiggy(`/api/${path}`, await sessionToken(), { method: request.method, body });
-    return new Response(await response.text(), {
+    // response.body is passed on piece by piece, so chat replies appear as they are written.
+    return new Response(response.body, {
       status: response.status,
       headers: { "Content-Type": response.headers.get("Content-Type") ?? "application/json" },
     });

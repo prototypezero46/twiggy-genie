@@ -13,14 +13,6 @@ export type Me = {
   budget: number | null;
 };
 
-export type Dish = {
-  id: string;
-  name: string;
-  veg_type: "veg" | "egg" | "nonveg";
-  jain_friendly: boolean;
-  allergens: string[];
-};
-
 export type CartLine = { dish_id: string; name: string; quantity: number; price: number; line_total: number };
 
 export type Cart = {
@@ -57,12 +49,27 @@ export type Order = {
   can_cancel: boolean;
 };
 
-/** What an MCP tool call returns. */
-export type ToolResult = {
-  content?: { type: string; text?: string }[];
-  structuredContent?: Record<string, unknown>;
-  isError?: boolean;
+/** What came back from one tool call. */
+export type ToolResult = { ok: boolean; data: Record<string, unknown> | null; error: string | null };
+
+/** One MCP tool that Genie used. `result` is empty while the tool is still running. */
+export type ToolPart = {
+  type: "tool";
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  result?: ToolResult | null;
 };
+
+export type Message = { role: "user" | "assistant"; parts: ({ type: "text"; text: string } | ToolPart)[] };
+
+/** What POST /api/chat streams back, one at a time. See backend/app/genie/agent.py. */
+export type ChatEvent =
+  | { type: "text"; text: string }
+  | { type: "tool"; id: string; name: string; args: Record<string, unknown> }
+  | ({ type: "tool_result"; id: string } & ToolResult)
+  | { type: "error"; message: string }
+  | { type: "done" };
 
 export const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
 

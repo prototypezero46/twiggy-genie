@@ -1,19 +1,16 @@
-import type { DynamicToolUIPart } from "ai";
 import { rupees } from "@/lib/client";
-import type { Cart, Order, OrderPreview, ToolResult } from "@/lib/types";
-
-type Args = Record<string, string | number | boolean | string[] | undefined>;
+import type { Cart, Order, OrderPreview, ToolPart, ToolResult } from "@/lib/types";
 
 /** One plain sentence about what Genie did, for example "Searched for paneer under ₹300: 5 restaurants". */
-function describe(name: string, args: Args, result?: ToolResult): string {
-  const data = result?.isError ? undefined : result?.structuredContent;
+function describe(name: string, args: Record<string, unknown>, result?: ToolResult): string {
+  const data = result?.ok ? result.data : undefined;
   switch (name) {
     case "search_restaurants": {
       const filters = [
         args.query ? `for “${args.query}”` : "for dishes",
-        args.cuisine && `in ${args.cuisine}`,
-        args.max_price && `up to ${rupees(Number(args.max_price))}`,
-        args.max_eta_minutes && `within ${args.max_eta_minutes} min`,
+        args.cuisine ? `in ${args.cuisine}` : "",
+        args.max_price ? `up to ${rupees(Number(args.max_price))}` : "",
+        args.max_eta_minutes ? `within ${args.max_eta_minutes} min` : "",
         Number(args.min_spice) > 0 && "spicy",
         args.max_spice !== undefined && args.max_spice !== null && Number(args.max_spice) <= 2 && "mild",
       ].filter(Boolean).join(", ");
@@ -39,27 +36,25 @@ function describe(name: string, args: Args, result?: ToolResult): string {
   }
 }
 
-export function ToolStep({ part, active }: { part: DynamicToolUIPart; active: boolean }) {
-  const done = part.state === "output-available";
-  const result = done ? (part.output as ToolResult) : undefined;
-  const failed = part.state === "output-error" || result?.isError;
-  const running = active && !done && !failed;
-  const reason = part.state === "output-error" ? part.errorText : result?.isError ? result.content?.[0]?.text : undefined;
+export function ToolStep({ part, active }: { part: ToolPart; active: boolean }) {
+  const { name, args, result } = part;
+  const failed = result ? !result.ok : false;
+  const running = active && !result;
   return (
     <details className="group text-sm text-quiet">
       <summary className="flex cursor-pointer list-none items-start gap-2 py-0.5 hover:text-ink [&::-webkit-details-marker]:hidden">
         <span aria-hidden className={running ? "working" : failed ? "text-alarm" : "text-leaf"}>{running ? "●" : failed ? "!" : "✓"}</span>
         <span>
-          {describe(part.toolName, (part.input ?? {}) as Args, result)}
+          {describe(name, args, result ?? undefined)}
           {failed && <span className="text-alarm"> (not allowed or not possible)</span>}
         </span>
       </summary>
       <div className="my-1 ml-5 space-y-2 rounded-lg border border-line bg-card p-3 text-xs">
-        {reason && <p className="text-alarm">{reason}</p>}
-        <p className="font-mono">{part.toolName}</p>
+        {result?.error && <p className="text-alarm">{result.error}</p>}
+        <p className="font-mono">{name}</p>
         <pre className="max-h-60 overflow-auto font-mono whitespace-pre-wrap">
-          {JSON.stringify(part.input ?? {}, null, 2)}
-          {result?.structuredContent && `\n\n${JSON.stringify(result.structuredContent, null, 2)}`}
+          {JSON.stringify(args, null, 2)}
+          {result?.data && `\n\n${JSON.stringify(result.data, null, 2)}`}
         </pre>
       </div>
     </details>

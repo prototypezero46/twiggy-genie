@@ -10,10 +10,14 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   } catch {
     throw new Error("You seem to be offline. Check your connection and try again.");
   }
-  if (response.status === 401 && !path.startsWith("/api/auth/")) window.location.assign("/login");
-  const data = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) throw new Error(errorText(data));
-  return data as T;
+  if (!response.ok) throw await failure(response);
+  return (response.status === 204 ? null : await response.json()) as T;
+}
+
+/** Turns a failed response into an Error. When the login has expired, it also opens the login page. */
+export async function failure(response: Response): Promise<Error> {
+  if (response.status === 401 && !response.url.includes("/api/auth/")) window.location.assign("/login");
+  return new Error(errorText(await response.json().catch(() => null)));
 }
 
 function errorText(data: unknown): string {
