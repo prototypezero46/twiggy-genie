@@ -63,6 +63,9 @@ export type RestaurantMatch = {
   dishes: DishMatch[];
 };
 
+/** What a search found: some of the restaurants, and how many there are in all. */
+export type SearchResult = { restaurants: RestaurantMatch[]; total_restaurants: number };
+
 /** What came back from one tool call. */
 export type ToolResult = { ok: boolean; data: Record<string, unknown> | null; error: string | null };
 

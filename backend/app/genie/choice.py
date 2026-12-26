@@ -1,4 +1,4 @@
-"""What happens when the user clicks Choose on a dish in a list of search results.
+"""Choosing a dish with a click: the dishes on offer, and what happens when the user clicks Choose.
 
 The click says exactly which dish is wanted, so Gemini isn't needed. The same guarded tools run in the same order, so the
 allergy and diet checks apply, and the order still needs a yes to the preview.
@@ -8,12 +8,19 @@ from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage, ToolMessage
+import asyncpg
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 
-from ..models import Cart
+from .. import cart as carts
+from .. import catalog
+from ..models import Cart, SearchResult
 from .history import Turn
+from .limits import limits_from
 from .tools import run_call
+
+OPTIONS = 10
+"""How many restaurants to offer."""
 
 REASONS = {
     "ALLERGEN_BLOCKED": "it contains something you are allergic to",
@@ -22,6 +29,18 @@ REASONS = {
     "RESTAURANT_CLOSED": "the restaurant is closed right now",
     "NOT_DELIVERABLE": "the restaurant doesn't deliver to your city",
 }
+
+
+async def dish_options(db: asyncpg.Pool, user: dict[str, Any], turns: list[Turn]) -> SearchResult:
+    """Dishes to offer when the chat has no search results: the cart's restaurant first, then the best rated ones."""
+    limits = limits_from([m.text for turn in turns for m in turn if isinstance(m, HumanMessage)])
+    found = await catalog.search(
+        db, user, veg_only=limits.diet in ("veg", "jain"), exclude_allergens=sorted(limits.allergens), limit=100
+    )
+    cart = await carts.view(db, user)
+    found.restaurants.sort(key=lambda r: r.id != cart.restaurant_id)  # keeps the order of the rest
+    found.restaurants = found.restaurants[:OPTIONS]
+    return found
 
 
 async def choose_dish(
@@ -47,6 +66,9 @@ async def choose_dish(
     if failed():
         reason = next((why for code, why in REASONS.items() if code in turn[-1].text), "something went wrong")
         text = f"I can't choose that dish, because {reason}. Your cart hasn't changed."
+        if cart.items:  # a fresh preview, so the user can still say yes to the old order or change it again
+            async for event in use("preview_order"):
+                yield event
     else:
         kept = {item["dish_id"] for item in turn[-1].artifact["items"]}
         for item in cart.items:

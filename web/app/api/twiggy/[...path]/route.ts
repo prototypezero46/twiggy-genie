@@ -6,7 +6,7 @@ const ALLOWED = [
   /^GET (me|cart|orders|chats)$/,
   /^PATCH me$/,
   /^POST cart\/items$/,
-  /^GET chats\/[\w-]+$/,
+  /^GET chats\/[\w-]+(\/options)?$/,
   /^POST chat$/,
   /^POST orders\/ord_[0-9a-f]+\/cancel$/,
 ];
