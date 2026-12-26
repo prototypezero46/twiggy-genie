@@ -5,7 +5,8 @@ import json
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
-from fastapi import APIRouter
+import httpx2
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -35,7 +36,9 @@ async def new_chat(user: User, database: Db) -> None:
 
 
 @router.post("")
-async def chat(body: ChatMessage, user: User, database: Db, credentials: Credentials) -> StreamingResponse:
+async def chat(
+    body: ChatMessage, request: Request, user: User, database: Db, credentials: Credentials
+) -> StreamingResponse:
     """Send a message to Genie. The answer is a stream of server-sent events, one JSON object each."""
     if not settings.gemini_api_key:
         raise AppError("NO_GEMINI_KEY", "GEMINI_API_KEY is not set. See backend/.env.example.", 503)
@@ -43,8 +46,11 @@ async def chat(body: ChatMessage, user: User, database: Db, credentials: Credent
         raise AppError("BUSY", "Genie is still answering your last message.", 409)
     assert credentials
     events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+    # The MCP server is part of this same app, so requests to /mcp are handed to the app directly. They pass the same
+    # login check as requests from outside. The host in the address is not used.
     turn = run_turn(
-        database, user, credentials.credentials, body.message, llm=gemini(), mcp_url=settings.mcp_url
+        database, user, credentials.credentials, body.message, llm=gemini(), mcp_url="http://twiggy/mcp",
+        transport=httpx2.ASGITransport(app=request.app),
     )
 
     async def work() -> None:

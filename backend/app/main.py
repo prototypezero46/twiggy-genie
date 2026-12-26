@@ -14,7 +14,7 @@ from . import cart as carts
 from . import catalog, orders, users
 from .auth import Credentials, Db, User
 from .config import settings
-from .db import migrate_and_seed, open_pool
+from .db import FreshConnections, migrate_and_seed, open_pool
 from .errors import AppError
 from .genie.routes import router as genie
 from .mcp_server import db, mcp
@@ -48,6 +48,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Twiggy Commerce API", lifespan=lifespan)
+app.add_middleware(FreshConnections, database=db)
 app.add_middleware(
     CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["*"], allow_headers=["*"]
 )
@@ -65,7 +66,7 @@ def _me(user: dict[str, Any]) -> Me:
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    """The server only starts once the database is ready. The host calls this every few seconds, so it doesn't query."""
+    """The server only starts once the database is ready. It doesn't query, so a monitor can call it without waking Neon."""
     return {"status": "ok"}
 
 
