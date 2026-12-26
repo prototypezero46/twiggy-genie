@@ -1,5 +1,8 @@
 # Twiggy Genie
 
+**Live:** [Genie website](https://twiggy-genie-tan-eight.vercel.app) ·
+[API](https://twiggy-genie-api-liart.vercel.app/docs) · MCP server at `https://twiggy-genie-api-liart.vercel.app/mcp`
+
 Order food by talking to an AI. This repository holds:
 
 - **Twiggy Commerce API** (FastAPI, Postgres): accounts, restaurants, carts, orders and an order simulator.
@@ -65,8 +68,8 @@ close to each other. `backend/Dockerfile` runs the backend on any host that take
 Vercel pauses the backend when nobody is using it, and may run several copies when many people are. The code allows for
 both:
 
-- An order's status is worked out from the time it was placed, each time someone looks at it. It is right even if the
-  simulator was paused.
+- An order's status is worked out from the time it was placed, each time someone looks at it. So the background part of
+  the simulator is switched off on Vercel, where a pause could stop it halfway through a query.
 - After a quiet minute the backend opens new database connections (`FreshConnections` in `db.py`), because the old ones
   may have died during the pause.
 - Genie hands its MCP requests straight to the app it is part of, so it doesn't need to know its own public address.
@@ -74,9 +77,11 @@ both:
 ## Get a test token
 
 ```sh
-curl -X POST http://localhost:8000/api/eval/token -H "Content-Type: application/json" \
+curl -X POST https://twiggy-genie-api-liart.vercel.app/api/eval/token -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
+
+For a backend on your own computer, use `http://localhost:8000` here and below.
 
 This creates a new user with that profile and returns `{"token": "..."}`. Send it as `Authorization: Bearer <token>`
 to `/mcp` or to the REST API. A token from `/api/auth/signup` or `/api/auth/login` works the same way.
@@ -86,7 +91,7 @@ to `/mcp` or to the REST API. A token from `/api/auth/signup` or `/api/auth/logi
 MCP Inspector:
 
 ```sh
-npx @modelcontextprotocol/inspector --cli http://localhost:8000/mcp --transport http \
+npx @modelcontextprotocol/inspector --cli https://twiggy-genie-api-liart.vercel.app/mcp --transport http \
   --header "Authorization: Bearer <token>" --method tools/list
 ```
 
@@ -95,7 +100,7 @@ Cursor, in `.cursor/mcp.json`:
 ```json
 {
   "mcpServers": {
-    "twiggy": { "url": "http://localhost:8000/mcp", "headers": { "Authorization": "Bearer <token>" } }
+    "twiggy": { "url": "https://twiggy-genie-api-liart.vercel.app/mcp", "headers": { "Authorization": "Bearer <token>" } }
   }
 }
 ```

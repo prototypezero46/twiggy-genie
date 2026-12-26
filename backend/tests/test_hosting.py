@@ -17,7 +17,7 @@ from app.genie import routes
 
 
 def test_genie_without_a_public_address_and_after_a_pause(base_url, monkeypatch):
-    settings = Settings(database_url=DB_URL, gemini_api_key="unused")
+    settings = Settings(database_url=DB_URL, gemini_api_key="unused", run_simulator=False)
     dish = find_dish(veg_type="veg", allergens=[])["id"]
     replies = [call("add_to_cart", dish_id=dish), call("preview_order"), AIMessage("Shall I place it?")]
     monkeypatch.setattr(main, "settings", settings)
@@ -34,8 +34,15 @@ def test_genie_without_a_public_address_and_after_a_pause(base_url, monkeypatch)
             events = [json.loads(line[6:]) for line in answer.text.split("\n\n") if line]
             assert [e["ok"] for e in events if e["type"] == "tool_result"] == [True, True]
 
+            preview = (await http.post("/api/orders/preview")).json()
+            order = (await http.post("/api/orders", json={"confirmation_id": preview["confirmation_id"]})).json()
+            await main.db.pool.execute(
+                "UPDATE orders SET placed_at = placed_at - interval '1 hour' WHERE id = $1", order["order_id"]
+            )
+            assert (await http.get("/api/orders")).json()[0]["status"] == "DELIVERED"  # with no simulator running
+
             before = await main.db.pool.fetchval("SELECT pg_backend_pid()")
-            assert (await http.get("/api/cart")).json()["items"][0]["dish_id"] == dish
+            assert (await http.get("/api/cart")).json()["items"] == []
             assert await main.db.pool.fetchval("SELECT pg_backend_pid()") == before
             monkeypatch.setattr(database, "time", SimpleNamespace(time=lambda: time.time() + 120))
             assert (await http.get("/api/cart")).status_code == 200
