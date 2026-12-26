@@ -18,6 +18,8 @@ class Settings:
     public_url: str = field(default_factory=lambda: os.environ.get("PUBLIC_URL") or _own_address())
     gemini_api_key: str = field(default_factory=lambda: os.environ.get("GEMINI_API_KEY", ""), repr=False)
     gemini_model: str = field(default_factory=lambda: os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite")
+    run_simulator: bool = field(default_factory=lambda: "VERCEL" not in os.environ)
+    """Off on Vercel, which can pause the server in the middle of a query. Orders still move whenever they are read."""
     cors_origins: tuple[str, ...] = field(
         default_factory=lambda: tuple(
             o.strip() for o in os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()

@@ -36,14 +36,15 @@ mcp_app = mcp.streamable_http_app(
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     db.pool = await open_pool(settings.database_url)
     await migrate_and_seed(db.pool)
-    simulator = asyncio.create_task(orders.run_simulator(db.pool))
+    simulator = asyncio.create_task(orders.run_simulator(db.pool)) if settings.run_simulator else None
     try:
         async with mcp.session_manager.run():
             yield
     finally:
-        simulator.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await simulator
+        if simulator:
+            simulator.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await simulator
         await db.pool.close()
 
 
