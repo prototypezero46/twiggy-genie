@@ -66,7 +66,8 @@ export function Genie({ me }: { me: Me }) {
   }, [messages]);
 
   const send = async (text: string) => {
-    if (!text.trim() || working) return;
+    // Wait for the saved chat: if it arrived after this message was sent, it would overwrite it.
+    if (!text.trim() || working || !loaded) return;
     setDraft("");
     setError("");
     setWorking(true);
@@ -191,7 +192,7 @@ export function Genie({ me }: { me: Me }) {
                   }
                 }}
               />
-              <button className="button" disabled={working || !draft.trim()}>Send</button>
+              <button className="button" disabled={working || !loaded || !draft.trim()}>Send</button>
             </div>
           </form>
         </main>
