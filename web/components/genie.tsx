@@ -6,7 +6,7 @@ import Markdown from "react-markdown";
 import { addEvent, askGenie } from "@/lib/chat";
 import { foldChoices, latestOptions } from "@/lib/choices";
 import { api } from "@/lib/client";
-import type { Cart, Chat, DishMatch, Me, Message, Order, OrderPreview, RestaurantMatch } from "@/lib/types";
+import type { Cart, Chat, DishMatch, Me, Message, Order, OrderPreview, RestaurantMatch, SearchResult } from "@/lib/types";
 import { ChatList } from "./chat-list";
 import { Logo } from "./logo";
 import { PreviewCard } from "./preview-card";
@@ -94,6 +94,10 @@ export function Genie({ me }: { me: Me }) {
 
   const choose = (dish: DishMatch, place: RestaurantMatch) => send(`I'd like ${dish.name} from ${place.name}`, dish.id);
 
+  // A chat has no search results when the user named a restaurant, or came with a full cart. The backend finds some then.
+  const getOptions = async () =>
+    latestOptions(messages, cart) ?? (await api<SearchResult>(`/api/twiggy/chats/${chatId}/options`));
+
   const newChat = () => {
     setChatId(crypto.randomUUID());
     setMessages([]);
@@ -134,7 +138,6 @@ export function Genie({ me }: { me: Me }) {
   };
 
   const shown = foldChoices(messages);
-  const options = latestOptions(messages);
   const count = cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
 
   return (
@@ -194,10 +197,9 @@ export function Genie({ me }: { me: Me }) {
                           />
                           {preview && newest && (
                             <PreviewCard
-                              preview={preview} cart={cart} options={options} busy={working || !loaded}
+                              preview={preview} cart={cart} getOptions={getOptions} busy={working || !loaded}
                               onYes={working || sameItems(preview.cart, cart) ? () => send(YES) : undefined}
                               onChoose={last && !message.parts.some((p) => p.type === "tool" && p.name === "place_order") ? choose : undefined}
-                              onType={() => input.current?.focus()}
                             />
                           )}
                         </div>

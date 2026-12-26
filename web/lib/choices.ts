@@ -1,7 +1,4 @@
-import type { Message, RestaurantMatch, ToolPart } from "./types";
-
-/** What a search found: the restaurants to choose from, and how many there are in all. */
-export type Options = { restaurants: RestaurantMatch[]; total: number };
+import type { Cart, Message, SearchResult, ToolPart } from "./types";
 
 const isTool = (part: Message["parts"][number], name: string): part is ToolPart => part.type === "tool" && part.name === name;
 
@@ -36,11 +33,12 @@ export function foldChoices(messages: Message[]): Message[] {
   return shown;
 }
 
-/** The restaurants from the newest search in the chat that found any. */
-export function latestOptions(messages: Message[]): Options | undefined {
+/** What to offer in place of the order: the newest search in the chat that found something other than what is in the cart. */
+export function latestOptions(messages: Message[], cart: Cart | null): SearchResult | undefined {
+  const inCart = new Set(cart?.items.map((item) => item.dish_id));
   for (const part of messages.flatMap((m) => m.parts).reverse()) {
-    const found = isTool(part, "search_restaurants") && part.result?.ok ? part.result.data : null;
-    const restaurants = (found?.restaurants ?? []) as RestaurantMatch[];
-    if (restaurants.length) return { restaurants, total: found!.total_restaurants as number };
+    if (!isTool(part, "search_restaurants") || !part.result?.ok) continue;
+    const found = part.result.data as unknown as SearchResult;
+    if (found.restaurants.some((place) => place.dishes.some((dish) => !inCart.has(dish.id)))) return found;
   }
 }

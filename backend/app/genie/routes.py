@@ -13,8 +13,10 @@ from pydantic import BaseModel, Field, StringConstraints
 from ..auth import Credentials, Db, User
 from ..config import settings
 from ..errors import AppError
+from ..models import SearchResult
 from . import history
 from .agent import gemini, run_turn
+from .choice import dish_options
 
 router = APIRouter(prefix="/api")
 _busy: set[str] = set()
@@ -38,6 +40,12 @@ async def list_chats(user: User, database: Db) -> list[dict[str, Any]]:
 @router.get("/chats/{chat_id}")
 async def read_chat(chat_id: str, user: User, database: Db) -> list[dict[str, Any]]:
     return history.for_website(await history.load_turns(database, user["id"], chat_id))
+
+
+@router.get("/chats/{chat_id}/options")
+async def read_options(chat_id: str, user: User, database: Db) -> SearchResult:
+    """Dishes the user can choose instead of the one in the cart. They fit the profile and what was said in the chat."""
+    return await dish_options(database, user, await history.load_turns(database, user["id"], chat_id))
 
 
 @router.post("/chat")

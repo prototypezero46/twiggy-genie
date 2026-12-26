@@ -239,7 +239,19 @@ def test_choosing_an_unsafe_dish_changes_nothing(agent):
         )
         assert code in say(user, "this one instead", dish_id=dish["id"])["add_to_cart"]["error"]
         assert cart_of(user) == [(safe["id"], 1)]
+        last = user.http.get(f"/api/chats/{FIRST_CHAT}").json()[-1]["parts"]
+        assert [p["name"] for p in last if p["type"] == "tool" and p["result"]["ok"]] == ["preview_order"]
     assert "Your cart hasn't changed" in user.http.get(f"/api/chats/{FIRST_CHAT}").json()[-1]["parts"][-1]["text"]
+
+
+def test_options_without_a_search_are_safe_and_start_with_the_carts_restaurant(agent):
+    user = agent(allergens=("peanut",))
+    pick = find_dish(veg_type="veg", allergens=[])
+    say(user, "I'm vegetarian and allergic to soy", call("add_to_cart", dish_id=pick["id"]), call("preview_order"))
+    options = user.http.get(f"/api/chats/{FIRST_CHAT}/options").json()["restaurants"]
+    assert options[0]["id"] == pick["restaurant_id"] and len(options) == 10
+    dishes = [d for r in options for d in r["dishes"]]
+    assert dishes and not any({"peanut", "soy"} & set(d["allergens"]) or d["veg_type"] != "veg" for d in dishes)
 
 
 def test_choosing_works_over_http_without_gemini(agent):
