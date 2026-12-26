@@ -14,7 +14,7 @@ from . import cart as carts
 from . import catalog, orders, users
 from .auth import Credentials, Db, User
 from .config import settings
-from .db import migrate_and_seed, open_pool
+from .db import FreshConnections, migrate_and_seed, open_pool
 from .errors import AppError
 from .genie.routes import router as genie
 from .mcp_server import db, mcp
@@ -36,18 +36,20 @@ mcp_app = mcp.streamable_http_app(
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     db.pool = await open_pool(settings.database_url)
     await migrate_and_seed(db.pool)
-    simulator = asyncio.create_task(orders.run_simulator(db.pool))
+    simulator = asyncio.create_task(orders.run_simulator(db.pool)) if settings.run_simulator else None
     try:
         async with mcp.session_manager.run():
             yield
     finally:
-        simulator.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await simulator
+        if simulator:
+            simulator.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await simulator
         await db.pool.close()
 
 
 app = FastAPI(title="Twiggy Commerce API", lifespan=lifespan)
+app.add_middleware(FreshConnections, database=db)
 app.add_middleware(
     CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["*"], allow_headers=["*"]
 )
@@ -64,8 +66,8 @@ def _me(user: dict[str, Any]) -> Me:
 
 
 @app.get("/health")
-async def health(database: Db) -> dict[str, str]:
-    await database.fetchval("SELECT 1")
+async def health() -> dict[str, str]:
+    """The server only starts once the database is ready. It doesn't query, so a monitor can call it without waking Neon."""
     return {"status": "ok"}
 
 

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -224,6 +225,20 @@ def test_order_moves_through_every_status(agent):
     assert seen[:3] == ["PLACED", "ACCEPTED", "PREPARING"] and seen[-1] == "DELIVERED"
     order = user.call("track_order")
     assert [e["status"] for e in order["history"]] == ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
+
+
+def test_a_new_order_wakes_the_idle_simulator(agent):
+    user = agent()
+    sql("UPDATE orders SET status = 'DELIVERED' WHERE status <> 'CANCELLED'")
+    time.sleep(2.5)  # long enough for the simulator to see that nothing is active, and go idle
+    order_id = place(user)["order_id"]
+    sql("UPDATE orders SET placed_at = placed_at - interval '1 hour' WHERE id = $1", order_id)
+    # Read the table directly, because track_order would move the order itself.
+    for _ in range(50):
+        if sql("SELECT status FROM orders WHERE id = $1", order_id)[0]["status"] == "DELIVERED":
+            return
+        time.sleep(0.1)
+    pytest.fail("the simulator did not wake up")
 
 
 def test_cancel_only_before_cooking(agent):

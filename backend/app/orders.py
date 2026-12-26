@@ -24,6 +24,9 @@ CANCELLABLE = ("PLACED", "ACCEPTED")
 ACCEPT_AFTER = 1
 COOK_AFTER = 5
 
+_new_order = asyncio.Event()
+"""Wakes the simulator, which sleeps while no order is on its way."""
+
 
 # --- preview and place -------------------------------------------------------------------------
 
@@ -129,6 +132,7 @@ async def place(db: asyncpg.Pool, user: dict[str, Any], confirmation_id: str) ->
             "INSERT INTO order_events (order_id, status, at) VALUES ($1, 'PLACED', $2)", order_id, placed_at
         )
         await conn.execute("DELETE FROM cart_items WHERE user_id = $1", user["id"])
+    _new_order.set()
     return PlaceOrderResult(
         placed=True, order_id=order_id, order=await track(db, user, order_id), message="Order placed."
     )
@@ -164,16 +168,25 @@ async def _advance(conn: asyncpg.Connection, order_id: str) -> asyncpg.Record:
     return await conn.fetchrow("UPDATE orders SET status = $2 WHERE id = $1 RETURNING *", order_id, due[-1])
 
 
-async def simulate_once(db: asyncpg.Pool) -> None:
-    for row in await db.fetch("SELECT id FROM orders WHERE status NOT IN ('DELIVERED', 'CANCELLED')"):
+async def simulate_once(db: asyncpg.Pool) -> bool:
+    """Move every active order forward. Returns whether there were any."""
+    active = await db.fetch("SELECT id FROM orders WHERE status NOT IN ('DELIVERED', 'CANCELLED')")
+    for row in active:
         async with db.acquire() as conn, conn.transaction():
             await _advance(conn, row["id"])
+    return bool(active)
 
 
 async def run_simulator(db: asyncpg.Pool, interval: float = 2.0) -> None:
+    """Runs for as long as the server does. With no active orders it leaves the database alone, so Neon can sleep.
+
+    Neon's free plan allows about 400 hours awake a month, and a query every two seconds would keep it awake.
+    """
     while True:
         try:
-            await simulate_once(db)
+            _new_order.clear()
+            if not await simulate_once(db):
+                await _new_order.wait()
         except Exception:
             log.exception("order simulator step failed")
         await asyncio.sleep(interval)

@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import asyncpg
+import httpx2
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage, BaseMessageChunk, HumanMessage, SystemMessage, ToolMessage, message_chunk_to_message,
@@ -18,7 +19,6 @@ from langchain_core.messages import (
 from langchain_google_genai import ChatGoogleGenerativeAI
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from mcp.shared._httpx_utils import create_mcp_http_client
 
 from .. import cart as carts
 from ..config import settings
@@ -45,9 +45,13 @@ def gemini() -> BaseChatModel:
 
 
 async def run_turn(
-    db: asyncpg.Pool, user: dict[str, Any], token: str, text: str, *, llm: BaseChatModel, mcp_url: str
+    db: asyncpg.Pool, user: dict[str, Any], token: str, text: str, *, llm: BaseChatModel, mcp_url: str,
+    transport: httpx2.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[Event]:
-    """Answer one message. Yields an event for each piece of text and each tool call, then saves the turn."""
+    """Answer one message. Yields an event for each piece of text and each tool call, then saves the turn.
+
+    With a `transport`, MCP requests go through it instead of the network.
+    """
     started = time.monotonic()
     past = await history.load_turns(db, user["id"])
     turn: history.Turn = [HumanMessage(text)]
@@ -58,7 +62,7 @@ async def run_turn(
 
     try:
         async with (
-            create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}) as http,
+            httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, transport=transport, timeout=30) as http,
             Client(streamable_http_client(mcp_url, http_client=http)) as client,
         ):
             approved = confirmed_id(past[-1] if past else [], text)
