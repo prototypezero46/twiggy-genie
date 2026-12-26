@@ -7,7 +7,7 @@ from typing import Any
 import asyncpg
 import httpx
 import pytest
-from conftest import DB_URL, RESTAURANTS, find_dish
+from conftest import DB_URL, DISHES, RESTAURANTS, find_dish
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
@@ -115,18 +115,19 @@ def call(name: str, **args: Any) -> AIMessage:
     return AIMessage("", tool_calls=[{"name": name, "args": args, "id": f"call_{name}"}])
 
 
-def say(agent: Any, text: str, *replies: AIMessage, chat_id: str = FIRST_CHAT) -> dict[str, dict[str, Any]]:
+def say(agent: Any, text: str, *replies: AIMessage, chat_id: str = FIRST_CHAT, dish_id: str | None = None) -> dict[str, dict[str, Any]]:
     """Run one turn and return the last result of each tool."""
 
     async def run() -> dict[str, dict[str, Any]]:
         async with asyncpg.create_pool(DB_URL) as db:
             user = await users.user_for_token(db, agent.token)
             llm = Scripted(replies=[*replies, AIMessage("Done.")])
-            turn = run_turn(db, user, agent.token, text, llm=llm, mcp_url=f"{agent.url}/mcp", chat_id=chat_id)
+            turn = run_turn(db, user, agent.token, text, llm=llm, mcp_url=f"{agent.url}/mcp", chat_id=chat_id, dish_id=dish_id)
             events = [e async for e in turn]
             assert events[-1]["type"] == "done"
             assert not [e for e in events if e["type"] == "error"]
-            return {e["id"].removeprefix("call_"): e for e in events if e["type"] == "tool_result"}
+            names = {e["id"]: e["name"] for e in events if e["type"] == "tool"}
+            return {names[e["id"]]: e for e in events if e["type"] == "tool_result"}
 
     return asyncio.run(run())
 
@@ -203,6 +204,50 @@ def test_old_chats_stay_and_can_be_continued(agent):
     assert [c["id"] for c in user.http.get("/api/chats").json()] == ["a", "b"]
     assert [m["role"] for m in user.http.get("/api/chats/a").json()] == ["user", "assistant"] * 2
     assert len(user.http.get("/api/chats/b").json()) == 2
+
+
+def cart_of(agent: Any) -> list[tuple[str, int]]:
+    return [(i["dish_id"], i["quantity"]) for i in agent.http.get("/api/cart").json()["items"]]
+
+
+def test_choosing_a_dish_replaces_the_pick_and_still_needs_a_yes(agent):
+    user = agent()
+    pick = find_dish(veg_type="veg")
+    same_place = next(d for d in DISHES if d["restaurant_id"] == pick["restaurant_id"] and d["id"] != pick["id"])
+    elsewhere = next(
+        d for d in DISHES if d["restaurant_id"] != pick["restaurant_id"]
+        and RESTAURANTS[d["restaurant_id"]]["city"] == "Bengaluru" and RESTAURANTS[d["restaurant_id"]]["is_open"]
+    )
+    say(user, "food for two", call("add_to_cart", dish_id=pick["id"], quantity=2), call("preview_order"))
+    for dish in (same_place, elsewhere, elsewhere):
+        chosen = say(user, "this one instead", dish_id=dish["id"])
+        assert chosen["preview_order"]["ok"]
+        assert cart_of(user) == [(dish["id"], 2)]
+    assert user.http.get("/api/orders").json() == []
+    assert say(user, "yes", call("place_order", confirmation_id="$id"))["place_order"]["data"]["placed"]
+    assert user.http.get("/api/orders").json()[0]["items"][0]["dish_id"] == elsewhere["id"]
+
+
+def test_choosing_an_unsafe_dish_changes_nothing(agent):
+    user = agent(allergens=("peanut",))
+    safe = find_dish(veg_type="veg", allergens=[])
+    say(user, "I'm allergic to soy", call("add_to_cart", dish_id=safe["id"]))
+    for allergen, code in (("peanut", "ALLERGEN_BLOCKED"), ("soy", "CHAT_LIMIT")):
+        dish = next(
+            d for d in DISHES if allergen in d["allergens"] and not {"peanut", "soy"} - {allergen} & set(d["allergens"])
+            and RESTAURANTS[d["restaurant_id"]]["city"] == "Bengaluru" and RESTAURANTS[d["restaurant_id"]]["is_open"]
+        )
+        assert code in say(user, "this one instead", dish_id=dish["id"])["add_to_cart"]["error"]
+        assert cart_of(user) == [(safe["id"], 1)]
+    assert "Your cart hasn't changed" in user.http.get(f"/api/chats/{FIRST_CHAT}").json()[-1]["parts"][-1]["text"]
+
+
+def test_choosing_works_over_http_without_gemini(agent):
+    user = agent()
+    dish = find_dish(veg_type="veg")
+    reply = user.http.post("/api/chat", json={"message": "this one", "dish_id": dish["id"]})
+    assert reply.status_code == 200 and '"type": "done"' in reply.text
+    assert cart_of(user) == [(dish["id"], 1)]
 
 
 def test_the_preview_has_the_restaurants_rating(agent):

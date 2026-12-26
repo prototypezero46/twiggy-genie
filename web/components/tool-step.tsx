@@ -1,5 +1,5 @@
 import { rupees } from "@/lib/client";
-import type { Cart, Order, OrderPreview, RestaurantMatch, ToolPart, ToolResult } from "@/lib/types";
+import type { Cart, DishMatch, Order, OrderPreview, RestaurantMatch, ToolPart, ToolResult } from "@/lib/types";
 import { RestaurantList } from "./restaurant-list";
 
 /** One plain sentence about what Genie did, for example "Searched for paneer under ₹300: 5 restaurants". */
@@ -37,7 +37,13 @@ function describe(name: string, args: Record<string, unknown>, result?: ToolResu
   }
 }
 
-export function ToolStep({ part, active }: { part: ToolPart; active: boolean }) {
+export function ToolStep({ part, active, cart, busy, onChoose }: {
+  part: ToolPart;
+  active: boolean;
+  cart: Cart | null;
+  busy: boolean;
+  onChoose: (dish: DishMatch, place: RestaurantMatch) => void;
+}) {
   const { name, args, result } = part;
   const failed = result ? !result.ok : false;
   const running = active && !result;
@@ -65,7 +71,7 @@ export function ToolStep({ part, active }: { part: ToolPart; active: boolean }) 
       <div className="ml-5">
         {found.length > 0 ? (
           <div className="my-1 space-y-2">
-            <RestaurantList restaurants={found} total={result!.data!.total_restaurants as number} />
+            <RestaurantList restaurants={found} total={result!.data!.total_restaurants as number} cart={cart} busy={busy} onChoose={onChoose} />
             <details>
               <summary className="cursor-pointer text-xs hover:text-ink">Technical details</summary>
               {details}

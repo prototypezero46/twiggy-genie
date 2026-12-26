@@ -4,15 +4,29 @@ The MCP server enforces the saved diet and allergens. It cannot see whether the 
 said "no peanuts" a minute ago, so those checks are here.
 """
 
+from collections.abc import AsyncIterator
 from typing import Any
 
 import asyncpg
+from langchain_core.messages import ToolMessage
 from langchain_core.tools import StructuredTool, ToolException
 from mcp import Client
 
+from .history import Turn, tool_result
 from .limits import ChatLimits, chat_conflict
 
 Result = tuple[str, dict[str, Any]]
+
+
+async def run_call(tools: dict[str, StructuredTool], call: Any, turn: Turn) -> AsyncIterator[dict[str, Any]]:
+    """Run one tool call and add its result to the turn. Yields an event before and after."""
+    yield {"type": "tool", "id": call["id"], "name": call["name"], "args": call["args"]}
+    if call["name"] in tools:
+        result = await tools[call["name"]].ainvoke(call)
+    else:
+        result = ToolMessage("There is no such tool.", tool_call_id=call["id"], status="error")
+    turn.append(result)
+    yield {"type": "tool_result", **tool_result(result)}
 
 
 class GuardedTools:

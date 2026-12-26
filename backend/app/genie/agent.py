@@ -3,6 +3,8 @@
     1. Send the chat to Gemini together with the list of tools.
     2. If Gemini asks for tools, run them, add the results to the chat, and go back to 1.
     3. If it answers with text only, the turn is over.
+
+When the user clicks a dish instead of typing, choice.py takes the place of these steps.
 """
 
 import logging
@@ -14,8 +16,9 @@ import asyncpg
 import httpx2
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
-    AIMessage, BaseMessageChunk, HumanMessage, SystemMessage, ToolMessage, message_chunk_to_message,
+    AIMessage, BaseMessage, BaseMessageChunk, HumanMessage, SystemMessage, ToolMessage, message_chunk_to_message,
 )
+from langchain_core.tools import StructuredTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
@@ -23,10 +26,11 @@ from mcp.client.streamable_http import streamable_http_client
 from .. import cart as carts
 from ..config import settings
 from . import history
+from .choice import choose_dish
 from .consent import confirmed_id
 from .limits import limits_from
 from .prompt import system_prompt
-from .tools import GuardedTools
+from .tools import GuardedTools, run_call
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +41,10 @@ TURNS_SENT = 15
 Event = dict[str, Any]
 
 
+class TooManySteps(Exception):
+    """The model kept calling tools without giving an answer."""
+
+
 def gemini() -> BaseChatModel:
     return ChatGoogleGenerativeAI(
         model=settings.gemini_model, google_api_key=settings.gemini_api_key, thinking_config={"thinking_level": "low"},
@@ -45,18 +53,20 @@ def gemini() -> BaseChatModel:
 
 
 async def run_turn(
-    db: asyncpg.Pool, user: dict[str, Any], token: str, text: str, *, llm: BaseChatModel, mcp_url: str,
-    chat_id: str = history.FIRST_CHAT, transport: httpx2.AsyncBaseTransport | None = None,
+    db: asyncpg.Pool, user: dict[str, Any], token: str, text: str, *, llm: BaseChatModel | None, mcp_url: str,
+    chat_id: str = history.FIRST_CHAT, dish_id: str | None = None, transport: httpx2.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[Event]:
     """Answer one message. Yields an event for each piece of text and each tool call, then saves the turn.
 
-    With a `transport`, MCP requests go through it instead of the network.
+    With a `dish_id`, the user clicked that dish, and Gemini is not used. With a `transport`, MCP requests
+    go through it instead of the network.
     """
     started = time.monotonic()
     past = await history.load_turns(db, user["id"], chat_id)
     turn: history.Turn = [HumanMessage(text)]
     said = [m.text for t in [*past, turn] for m in t if isinstance(m, HumanMessage)]
-    system = SystemMessage(system_prompt(user, await carts.view(db, user)))
+    cart = await carts.view(db, user)
+    system = SystemMessage(system_prompt(user, cart))
     recent = [m for t in past[-TURNS_SENT:] for m in t]
     error = None
 
@@ -67,30 +77,13 @@ async def run_turn(
         ):
             approved = confirmed_id(past[-1] if past else [], text)
             tools = await GuardedTools(client, db, user["id"], limits_from(said), approved).as_langchain()
-            model = llm.bind_tools(list(tools.values()))
-
-            for _ in range(MAX_STEPS):
-                reply: BaseMessageChunk | None = None
-                async for chunk in model.astream([system, *recent, *turn]):
-                    if chunk.text:
-                        yield {"type": "text", "text": chunk.text}
-                    reply = chunk if reply is None else reply + chunk
-                if reply is None:
-                    raise RuntimeError("The model sent an empty reply.")
-                message = message_chunk_to_message(reply)
-                turn.append(message)
-                if not message.tool_calls:
-                    break
-                for call in message.tool_calls:
-                    yield {"type": "tool", "id": call["id"], "name": call["name"], "args": call["args"]}
-                    if call["name"] in tools:
-                        result = await tools[call["name"]].ainvoke(call)
-                    else:
-                        result = ToolMessage("There is no such tool.", tool_call_id=call["id"], status="error")
-                    turn.append(result)
-                    yield {"type": "tool_result", **history.tool_result(result)}
+            if dish_id:
+                steps = choose_dish(tools, cart, dish_id, turn)
             else:
-                error = "That took too many steps. Try asking for one thing at a time."
+                assert llm
+                steps = _ask_model(llm.bind_tools(list(tools.values())), tools, [system, *recent], turn)
+            async for event in steps:
+                yield event
     except Exception as cause:
         log.exception("Genie could not finish a reply")
         error = explain(cause)
@@ -110,6 +103,28 @@ async def run_turn(
     }
 
 
+async def _ask_model(
+    model: Any, tools: dict[str, StructuredTool], before: list[BaseMessage], turn: history.Turn
+) -> AsyncIterator[Event]:
+    """The loop described at the top of this file. Adds every message to the turn."""
+    for _ in range(MAX_STEPS):
+        reply: BaseMessageChunk | None = None
+        async for chunk in model.astream([*before, *turn]):
+            if chunk.text:
+                yield {"type": "text", "text": chunk.text}
+            reply = chunk if reply is None else reply + chunk
+        if reply is None:
+            raise RuntimeError("The model sent an empty reply.")
+        message = message_chunk_to_message(reply)
+        turn.append(message)
+        if not message.tool_calls:
+            return
+        for call in message.tool_calls:
+            async for event in run_call(tools, call, turn):
+                yield event
+    raise TooManySteps
+
+
 def _finished_part(turn: history.Turn) -> history.Turn:
     """Drop a trailing request for tools that did not all run, because Gemini rejects a call without a result."""
     answered = {m.tool_call_id for m in turn if isinstance(m, ToolMessage)}
@@ -126,6 +141,8 @@ def explain(cause: BaseException) -> str:
     # The MCP client's task groups wrap whatever went wrong in an ExceptionGroup, which hides the real message.
     while isinstance(cause, BaseExceptionGroup):
         cause = cause.exceptions[0]
+    if isinstance(cause, TooManySteps):
+        return "That took too many steps. Try asking for one thing at a time."
     text = str(cause)
     if "RESOURCE_EXHAUSTED" in text or "429" in text:
         return "Genie has hit its Gemini usage limit. Wait a minute and try again."

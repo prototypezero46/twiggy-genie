@@ -51,6 +51,8 @@ export type Order = {
   can_cancel: boolean;
 };
 
+export type DishMatch = { id: string; name: string; price: number; rating: number; eta_minutes: number };
+
 /** One restaurant that a search found, with its best matching dishes. */
 export type RestaurantMatch = {
   id: string;
@@ -58,7 +60,7 @@ export type RestaurantMatch = {
   cuisine: string;
   rating: number;
   matching_dish_count: number;
-  dishes: { id: string; name: string; price: number; rating: number; eta_minutes: number }[];
+  dishes: DishMatch[];
 };
 
 /** What came back from one tool call. */

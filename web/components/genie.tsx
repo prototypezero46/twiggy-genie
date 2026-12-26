@@ -73,16 +73,16 @@ export function Genie({ me }: { me: Me }) {
     end.current?.scrollIntoView({ block: "end" });
   }, [messages]);
 
-  const send = async (text: string) => {
+  const send = async (text: string, dishId?: string) => {
     // Wait for the saved chat: if it arrived after this message was sent, it would overwrite it.
     if (!text.trim() || working || !loaded) return;
-    setDraft("");
+    if (!dishId) setDraft("");
     setError("");
     setWorking(true);
     // Show the user's message, and an empty reply that fills up as events arrive.
     setMessages((old) => [...old, { role: "user", parts: [{ type: "text", text: text.trim() }] }, { role: "assistant", parts: [] }]);
     try {
-      await askGenie(chatId, text.trim(), (event) => setMessages((old) => [...old.slice(0, -1), addEvent(old.at(-1)!, event)]));
+      await askGenie(chatId, text.trim(), (event) => setMessages((old) => [...old.slice(0, -1), addEvent(old.at(-1)!, event)]), dishId);
     } catch (cause) {
       setError((cause as Error).message);
     }
@@ -185,7 +185,10 @@ export function Genie({ me }: { me: Me }) {
                       const orderable = last && newest && !working && preview && sameItems(preview.cart, cart);
                       return (
                         <div key={i} className="space-y-3">
-                          <ToolStep part={part} active={last && working} />
+                          <ToolStep
+                            part={part} active={last && working} cart={cart} busy={working || !loaded}
+                            onChoose={(dish, place) => send(`I'd like ${dish.name} from ${place.name}`, dish.id)}
+                          />
                           {preview && newest && (
                             <PreviewCard preview={preview} onYes={orderable ? () => send(YES) : undefined} onChange={() => input.current?.focus()} />
                           )}

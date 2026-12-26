@@ -152,6 +152,8 @@ is that assistant's job. In Genie, code in `backend/app/genie` checks it:
 4. Each piece of text and each tool call is streamed to the page as it happens, and the turn is saved in `chat_turns`.
 5. A user can have many chats. Each turn is saved with its `chat_id`, `GET /api/chats` lists the chats, and
    `GET /api/chats/{id}` returns one, so an old chat can be opened and continued. The cart is shared by all of them.
+6. A search opens into a list of restaurants, and **Choose** on a dish puts it in the cart in place of the current pick.
+   `choice.py` does this with the same guarded tools and without Gemini. The order still needs a yes.
 
 The loop uses `langchain-core` and `langchain-google-genai`. It does not use LangGraph. The full `langchain` package is
 left out because it installs LangGraph.
