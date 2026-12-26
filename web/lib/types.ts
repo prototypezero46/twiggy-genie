@@ -75,7 +75,12 @@ export type ToolPart = {
   result?: ToolResult | null;
 };
 
-export type Message = { role: "user" | "assistant"; parts: ({ type: "text"; text: string } | ToolPart)[] };
+export type Message = {
+  role: "user" | "assistant";
+  parts: ({ type: "text"; text: string } | ToolPart)[];
+  /** Set on the answer to a click on a dish while it is on its way. */
+  choice?: boolean;
+};
 
 /** One saved chat in the list. The title is the first message the user sent in it. */
 export type Chat = { id: string; title: string; updated_at: string };

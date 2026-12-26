@@ -154,6 +154,8 @@ is that assistant's job. In Genie, code in `backend/app/genie` checks it:
    `GET /api/chats/{id}` returns one, so an old chat can be opened and continued. The cart is shared by all of them.
 6. A search opens into a list of restaurants, and **Choose** on a dish puts it in the cart in place of the current pick.
    `choice.py` does this with the same guarded tools and without Gemini. The order still needs a yes.
+   **Change it** on the order preview opens the same list, and `web/lib/choices.ts` shows the new choice in the same
+   preview instead of as a new message.
 
 The loop uses `langchain-core` and `langchain-google-genai`. It does not use LangGraph. The full `langchain` package is
 left out because it installs LangGraph.
