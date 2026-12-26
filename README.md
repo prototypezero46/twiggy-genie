@@ -150,11 +150,13 @@ is that assistant's job. In Genie, code in `backend/app/genie` checks it:
 3. `agent.py` runs the loop: Gemini asks for a tool, the tool runs, and the result goes back to Gemini, until it answers
    with text.
 4. Each piece of text and each tool call is streamed to the page as it happens, and the turn is saved in `chat_turns`.
+5. A user can have many chats. Each turn is saved with its `chat_id`, `GET /api/chats` lists the chats, and
+   `GET /api/chats/{id}` returns one, so an old chat can be opened and continued. The cart is shared by all of them.
 
 The loop uses `langchain-core` and `langchain-google-genai`. It does not use LangGraph. The full `langchain` package is
 left out because it installs LangGraph.
 
-Scripts can call `POST /api/chat` with a bearer token and `{"message": "..."}`. The last event has the model, time,
+Scripts can call `POST /api/chat` with a bearer token and `{"message": "..."}`. Add a `"chat_id"` to keep several chats apart. The last event has the model, time,
 number of tool calls and tokens used.
 
 ## Choices worth knowing

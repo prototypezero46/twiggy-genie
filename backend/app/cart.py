@@ -18,7 +18,7 @@ async def lock_cart(conn: asyncpg.Connection, user_id: str) -> None:
 
 async def load_lines(conn: asyncpg.Connection | asyncpg.Pool, user_id: str) -> list[asyncpg.Record]:
     return await conn.fetch(
-        """SELECT d.*, c.quantity, r.name AS restaurant_name, r.city, r.is_open, r.lat, r.lng
+        """SELECT d.*, c.quantity, r.name AS restaurant_name, r.rating AS restaurant_rating, r.city, r.is_open, r.lat, r.lng
            FROM cart_items c JOIN dishes d ON d.id = c.dish_id JOIN restaurants r ON r.id = d.restaurant_id
            WHERE c.user_id = $1 ORDER BY d.id""",
         user_id,
@@ -40,6 +40,7 @@ def build_cart(lines: list[asyncpg.Record], user: dict[str, Any]) -> Cart:
     return Cart(
         restaurant_id=first["restaurant_id"],
         restaurant_name=first["restaurant_name"],
+        restaurant_rating=first["restaurant_rating"],
         items=[
             CartLine(dish_id=r["id"], name=r["name"], quantity=r["quantity"], price=r["price"],
                      line_total=r["price"] * r["quantity"])

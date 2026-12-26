@@ -2,6 +2,7 @@
 
 import { rupees } from "@/lib/client";
 import type { Cart, Order, OrderStatus } from "@/lib/types";
+import { Rating } from "./rating";
 
 const STEPS: OrderStatus[] = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 const LABELS: Record<OrderStatus, string> = {
@@ -30,7 +31,7 @@ export function SidePanel({ cart, order, error, busy, onQuantity, onCancel }: {
           <p className="mt-2 text-quiet">Nothing here yet. Food that Genie picks shows up here.</p>
         ) : (
           <>
-            <p className="text-sm text-quiet">{cart.restaurant_name}, about {cart.eta_minutes} min</p>
+            <p className="text-sm text-quiet">{cart.restaurant_name}{cart.restaurant_rating != null && <> <Rating value={cart.restaurant_rating} /></>}, about {cart.eta_minutes} min</p>
             <ul className="mt-3 divide-y divide-line">
               {cart.items.map((item) => (
                 <li key={item.dish_id} className="flex items-center gap-3 py-3">

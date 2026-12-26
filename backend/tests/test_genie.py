@@ -7,7 +7,7 @@ from typing import Any
 import asyncpg
 import httpx
 import pytest
-from conftest import DB_URL, find_dish
+from conftest import DB_URL, RESTAURANTS, find_dish
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
@@ -15,6 +15,7 @@ from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResu
 from app import users
 from app.genie.agent import _finished_part, explain, run_turn
 from app.genie.consent import confirmed_id, is_plain_yes
+from app.genie.history import FIRST_CHAT
 from app.genie.limits import limits_from
 
 
@@ -114,14 +115,15 @@ def call(name: str, **args: Any) -> AIMessage:
     return AIMessage("", tool_calls=[{"name": name, "args": args, "id": f"call_{name}"}])
 
 
-def say(agent: Any, text: str, *replies: AIMessage) -> dict[str, dict[str, Any]]:
+def say(agent: Any, text: str, *replies: AIMessage, chat_id: str = FIRST_CHAT) -> dict[str, dict[str, Any]]:
     """Run one turn and return the last result of each tool."""
 
     async def run() -> dict[str, dict[str, Any]]:
         async with asyncpg.create_pool(DB_URL) as db:
             user = await users.user_for_token(db, agent.token)
             llm = Scripted(replies=[*replies, AIMessage("Done.")])
-            events = [e async for e in run_turn(db, user, agent.token, text, llm=llm, mcp_url=f"{agent.url}/mcp")]
+            turn = run_turn(db, user, agent.token, text, llm=llm, mcp_url=f"{agent.url}/mcp", chat_id=chat_id)
+            events = [e async for e in turn]
             assert events[-1]["type"] == "done"
             assert not [e for e in events if e["type"] == "error"]
             return {e["id"].removeprefix("call_"): e for e in events if e["type"] == "tool_result"}
@@ -180,12 +182,34 @@ def test_changing_a_quantity_needs_a_mode(agent):
 def test_chat_is_saved_and_private(agent):
     user, other = agent(), agent()
     say(user, "show my cart", call("view_cart"))
-    messages = user.http.get("/api/chat").json()
+    messages = user.http.get(f"/api/chats/{FIRST_CHAT}").json()
     assert [m["role"] for m in messages] == ["user", "assistant"]
     assert messages[1]["parts"][0]["result"]["ok"] and messages[1]["parts"][1]["text"] == "Done."
-    assert other.http.get("/api/chat").json() == []
-    assert user.http.delete("/api/chat").status_code == 204
-    assert user.http.get("/api/chat").json() == []
+    assert other.http.get("/api/chats").json() == []
+    assert other.http.get(f"/api/chats/{FIRST_CHAT}").json() == []
+
+
+def test_old_chats_stay_and_can_be_continued(agent):
+    user = agent()
+    dish = find_dish(veg_type="veg")
+    say(user, "a dosa please", call("add_to_cart", dish_id=dish["id"]), call("preview_order"), chat_id="a")
+    # A yes in another chat is not an answer to the preview in the first one.
+    other = say(user, "yes", call("place_order", confirmation_id="none"), chat_id="b")
+    assert "NEEDS_YES" in other["place_order"]["error"]
+    assert [(c["id"], c["title"]) for c in user.http.get("/api/chats").json()] == [("b", "yes"), ("a", "a dosa please")]
+
+    # Going back to the first chat continues it, and moves it to the top of the list.
+    assert say(user, "yes", call("place_order", confirmation_id="$id"), chat_id="a")["place_order"]["data"]["placed"]
+    assert [c["id"] for c in user.http.get("/api/chats").json()] == ["a", "b"]
+    assert [m["role"] for m in user.http.get("/api/chats/a").json()] == ["user", "assistant"] * 2
+    assert len(user.http.get("/api/chats/b").json()) == 2
+
+
+def test_the_preview_has_the_restaurants_rating(agent):
+    user = agent()
+    dish = find_dish(veg_type="veg")
+    preview = say(user, "a dosa", call("add_to_cart", dish_id=dish["id"]), call("preview_order"))["preview_order"]
+    assert preview["data"]["cart"]["restaurant_rating"] == RESTAURANTS[dish["restaurant_id"]]["rating"]
 
 
 def test_chat_needs_a_token(base_url):

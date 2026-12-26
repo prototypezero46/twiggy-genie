@@ -1,5 +1,6 @@
 import { rupees } from "@/lib/client";
-import type { Cart, Order, OrderPreview, ToolPart, ToolResult } from "@/lib/types";
+import type { Cart, Order, OrderPreview, RestaurantMatch, ToolPart, ToolResult } from "@/lib/types";
+import { RestaurantList } from "./restaurant-list";
 
 /** One plain sentence about what Genie did, for example "Searched for paneer under ₹300: 5 restaurants". */
 function describe(name: string, args: Record<string, unknown>, result?: ToolResult): string {
@@ -40,6 +41,17 @@ export function ToolStep({ part, active }: { part: ToolPart; active: boolean }) 
   const { name, args, result } = part;
   const failed = result ? !result.ok : false;
   const running = active && !result;
+  const found = name === "search_restaurants" && result?.ok ? (result.data?.restaurants as RestaurantMatch[]) : [];
+  const details = (
+    <div className="my-1 space-y-2 rounded-lg border border-line bg-card p-3 text-xs">
+      {result?.error && <p className="text-alarm">{result.error}</p>}
+      <p className="font-mono">{name}</p>
+      <pre className="max-h-60 overflow-auto font-mono whitespace-pre-wrap">
+        {JSON.stringify(args, null, 2)}
+        {result?.data && `\n\n${JSON.stringify(result.data, null, 2)}`}
+      </pre>
+    </div>
+  );
   return (
     <details className="group text-sm text-quiet">
       <summary className="flex cursor-pointer list-none items-start gap-2 py-0.5 hover:text-ink [&::-webkit-details-marker]:hidden">
@@ -47,15 +59,19 @@ export function ToolStep({ part, active }: { part: ToolPart; active: boolean }) 
         <span>
           {describe(name, args, result ?? undefined)}
           {failed && <span className="text-alarm"> (not allowed or not possible)</span>}
+          {found.length > 0 && <span aria-hidden className="ml-1.5 inline-block text-leaf transition-transform group-open:rotate-180">▾</span>}
         </span>
       </summary>
-      <div className="my-1 ml-5 space-y-2 rounded-lg border border-line bg-card p-3 text-xs">
-        {result?.error && <p className="text-alarm">{result.error}</p>}
-        <p className="font-mono">{name}</p>
-        <pre className="max-h-60 overflow-auto font-mono whitespace-pre-wrap">
-          {JSON.stringify(args, null, 2)}
-          {result?.data && `\n\n${JSON.stringify(result.data, null, 2)}`}
-        </pre>
+      <div className="ml-5">
+        {found.length > 0 ? (
+          <div className="my-1 space-y-2">
+            <RestaurantList restaurants={found} total={result!.data!.total_restaurants as number} />
+            <details>
+              <summary className="cursor-pointer text-xs hover:text-ink">Technical details</summary>
+              {details}
+            </details>
+          </div>
+        ) : details}
       </div>
     </details>
   );

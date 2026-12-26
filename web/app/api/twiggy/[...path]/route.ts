@@ -3,10 +3,11 @@ import { sessionToken, twiggy, unavailable } from "@/lib/twiggy";
 // The browser calls this route, and this route calls the Python backend with the user's token.
 // Only what the page needs is allowed. Placing an order goes through the chat, where the user's yes is checked.
 const ALLOWED = [
-  /^GET (me|cart|orders)$/,
+  /^GET (me|cart|orders|chats)$/,
   /^PATCH me$/,
   /^POST cart\/items$/,
-  /^(GET|POST|DELETE) chat$/,
+  /^GET chats\/[\w-]+$/,
+  /^POST chat$/,
   /^POST orders\/ord_[0-9a-f]+\/cancel$/,
 ];
 
@@ -27,4 +28,4 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   }
 }
 
-export { forward as GET, forward as PATCH, forward as POST, forward as DELETE };
+export { forward as GET, forward as PATCH, forward as POST };

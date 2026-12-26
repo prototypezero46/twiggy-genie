@@ -40,6 +40,15 @@ fixes, a full run passed 39 of 40. Problems 1, 3, 4, 5 and 15 say more about tho
 - **Why:** the MCP client wraps errors inside another error, called an `ExceptionGroup`. Our code read only the outside.
 - **Fix:** `explain()` in `agent.py` now opens the wrapper and reads the real error inside. (PR 2)
 
+### 16. "New chat" deleted the old chat
+
+- **What went wrong:** after clicking **New chat**, there was no way back to the old chat.
+- **Why:** each user had only one chat, and the button deleted it from the database to make room for the next.
+- **Fix:** every saved turn now has a `chat_id`, and the page lists all the user's chats. New chat makes a new id and
+  deletes nothing. The column was added with a default value, so chats already in the live database were kept.
+- **Lesson:** decide early whether a user has one of something or many. Adding "many" later changes the database, the API
+  and the page.
+
 ## Problems with the AI's answers
 
 ### 4. Wrong language, and the wrong reason

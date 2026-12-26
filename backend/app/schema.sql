@@ -110,3 +110,5 @@ CREATE TABLE IF NOT EXISTS chat_turns (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS chat_turns_user ON chat_turns (user_id, id);
+-- Which of the user's chats the turn belongs to. Turns saved before there were several chats all become one, 'first'.
+ALTER TABLE chat_turns ADD COLUMN IF NOT EXISTS chat_id text NOT NULL DEFAULT 'first';
