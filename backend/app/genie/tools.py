@@ -24,6 +24,7 @@ class GuardedTools:
         self.user_id = user_id
         self.limits = limits
         self.approved_id = approved_id
+        self.needs_second_yes = False
 
     async def as_langchain(self) -> dict[str, StructuredTool]:
         """Ask the MCP server which tools it has, and wrap each one for LangChain."""
@@ -36,6 +37,8 @@ class GuardedTools:
             if check:
                 args = await check(args)
             text, data = await self._call(name, args)
+            if name == "place_order":
+                self.needs_second_yes = not data["placed"]
             if name == "preview_order":
                 await self._check_cart(data)
             return text, data
@@ -76,7 +79,12 @@ class GuardedTools:
             )
         return args
 
+    async def _before_preview_order(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._stop_for_second_yes()
+        return args
+
     async def _before_place_order(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._stop_for_second_yes()
         if not self.approved_id or args.get("confirmation_id") != self.approved_id:
             raise ToolException(
                 "NEEDS_YES: Nothing was ordered. The user has not said a plain yes to the latest preview. "
@@ -84,6 +92,14 @@ class GuardedTools:
             )
         self.approved_id = None  # one yes, one order
         return args
+
+    def _stop_for_second_yes(self) -> None:
+        """Above ₹2,000 the turn ends here. A new preview would cancel the second id and start the two yeses again."""
+        if self.needs_second_yes:
+            raise ToolException(
+                "NEEDS_SECOND_YES: Nothing is ordered yet, and no more tools are needed. Tell the user the total is "
+                "above ₹2,000 and ask them to say yes once more."
+            )
 
     async def _check_cart(self, preview: dict[str, Any]) -> None:
         """Food may have been in the cart before the user mentioned the limit."""
