@@ -4,7 +4,8 @@ Order food by talking to an AI. This repository holds:
 
 - **Twiggy Commerce API** (FastAPI, Postgres): accounts, restaurants, carts, orders and an order simulator.
 - **Twiggy MCP server** at `/mcp`: the same features as eight tools for Claude, Cursor or any MCP client.
-- **Genie web app** and the **eval script**: not built yet.
+- **Genie web app** (Next.js, Vercel AI SDK, Gemini) in `web/`: chat ordering on those same MCP tools.
+- The **eval script**: not built yet.
 
 ## Run it
 
@@ -23,6 +24,22 @@ uvicorn app.main:app --env-file .env --port 8000
 
 The first start creates the tables and loads the 120 restaurants and 3,000 dishes. The REST API is documented at
 http://localhost:8000/docs.
+
+### The Genie website
+
+You also need Node.js 22 or newer and a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey).
+Keep the backend running and open a second terminal:
+
+```sh
+cd web
+npm install
+copy .env.example .env.local    # macOS and Linux: cp .env.example .env.local
+# put your GEMINI_API_KEY in .env.local, which git ignores
+npm run dev
+```
+
+Open http://localhost:3000 and create an account. Gemini's free tier allowed 15 requests a minute for the default model
+when this was written. One chat message uses two to five, so sending messages quickly can reach that limit.
 
 ## Get a test token
 
@@ -79,8 +96,24 @@ share that code, so neither can go around it.
   address or the profile, and no text can stand in for a confirmation id.
 - **Closed restaurants** and restaurants in another city are refused.
 
-The server can prove that a preview happened, but not that a person said yes. Waiting for the yes is the assistant's
-job.
+The server can prove that a preview happened, but not that a person said yes. In another assistant, waiting for the yes
+is that assistant's job. In Genie, code in `web/lib` checks it:
+
+- **A real yes** (`consent.ts`): `place_order` is refused unless the user's message is a plain yes and the confirmation id
+  was in the reply just before it. "Yes, but make it two" is not a plain yes. A preview made in the same turn can't be
+  ordered, and above ₹2,000 the second id needs its own yes.
+- **Limits said in the chat** (`limits.ts`, `guards.ts`): "I'm allergic to soy" or "no peanuts" is added to every search,
+  and dishes that break it are refused at `add_to_cart` and `preview_order`, even if the saved profile allows them. It
+  recognises the dataset's allergens and common names for them, in English and simple Hinglish.
+
+## How Genie works
+
+The browser talks only to the Next.js server. For each message, `web/app/api/chat/route.ts` connects to `/mcp` as the
+signed-in user, gives Gemini the eight tools wrapped in the checks above, and streams the reply and each tool call back.
+The Twiggy token is in a cookie that page scripts can't read, and the Gemini key never leaves the server.
+
+Scripts can call `POST /api/chat` with `Authorization: Bearer <token>` and `{"messages": [...]}`. Each reply carries the
+model, time taken and tokens used.
 
 ## Choices worth knowing
 
@@ -96,11 +129,18 @@ job.
 
 ## Tests
 
-The tests start the real server and call it through the official MCP client. They wipe the database they are given,
+The backend tests start the real server and call it through the official MCP client. They wipe the database they are given,
 and its name must contain `test`.
 
 ```sh
 pip install -r requirements-dev.txt
 set TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/twiggy_test   # macOS and Linux: export
 python -m pytest
+```
+
+The website's tests cover the yes check and the chat limits, and need no server or key:
+
+```sh
+cd web
+npm test
 ```
