@@ -101,3 +101,12 @@ CREATE TABLE IF NOT EXISTS order_events (
   at timestamptz NOT NULL,
   PRIMARY KEY (order_id, status)
 );
+
+-- One row per chat turn, as a list of LangChain messages.
+CREATE TABLE IF NOT EXISTS chat_turns (
+  id bigserial PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  messages jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_turns_user ON chat_turns (user_id, id);

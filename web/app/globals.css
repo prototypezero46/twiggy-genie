@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-leaf: #12402f;
+  --color-leaf-soft: #e3eee6;
+  --color-lime: #c9ec5b;
+  --color-page: #f3f6f2;
+  --color-card: #ffffff;
+  --color-ink: #17211c;
+  --color-quiet: #5a6b62;
+  --color-line: #d5dfd7;
+  --color-alarm: #a92c1b;
+  --color-alarm-soft: #fbe9e5;
+  --font-display: var(--font-bricolage), sans-serif;
+  --font-sans: var(--font-figtree), sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-figtree), sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-leaf);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .field {
+    @apply w-full rounded-lg border border-line bg-card px-3 py-2.5 text-base;
+  }
+  .button {
+    @apply cursor-pointer rounded-lg bg-leaf px-4 py-2.5 font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50;
+  }
+  .button-quiet {
+    @apply cursor-pointer rounded-lg border border-line bg-card px-3 py-2 font-medium hover:bg-leaf-soft disabled:cursor-default disabled:opacity-50;
+  }
+  .choice {
+    @apply cursor-pointer rounded-lg border border-line bg-card px-3 py-2 text-sm font-medium select-none has-checked:border-leaf has-checked:bg-leaf has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-leaf;
+  }
+}
+
+.reply p + p,
+.reply ul,
+.reply ol {
+  margin-top: 0.5rem;
+}
+.reply ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.reply ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+}
+.reply a {
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .working {
+    animation: working 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes working {
+    to {
+      opacity: 0.35;
+    }
+  }
+}

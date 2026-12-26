@@ -66,15 +66,15 @@ async def preview(db: asyncpg.Pool, user: dict[str, Any]) -> OrderPreview:
         confirmation_id, expires_at = await _new_confirmation(conn, user["id"], _fingerprint(lines, user), stage=1)
     warnings = []
     if cart.over_budget:
-        warnings.append(f"The total of ₹{cart.total} is above the user's usual budget of ₹{cart.budget}.")
+        warnings.append(f"The total of ₹{cart.total} is above the usual budget of ₹{cart.budget}.")
     if unknown := unverifiable_allergens(user["allergens"]):
         warnings.append(
-            f"Restaurants do not report {', '.join(unknown)}. Only dish names were checked, so tell the user "
-            "to ask the restaurant."
+            f"Restaurants do not report {', '.join(unknown)}. Only dish names were checked, so ask the "
+            "restaurant before ordering."
         )
     high_value = cart.total > HIGH_VALUE_THRESHOLD
     if high_value:
-        warnings.append(f"The total is above ₹{HIGH_VALUE_THRESHOLD}, so the user must confirm twice.")
+        warnings.append(f"The total is above ₹{HIGH_VALUE_THRESHOLD}, so it needs a second yes.")
     return OrderPreview(
         confirmation_id=confirmation_id, expires_at=expires_at, cart=cart, total=cart.total,
         eta_minutes=cart.eta_minutes or 0, delivery_address=user["address"],

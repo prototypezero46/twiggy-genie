@@ -4,19 +4,19 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal
 
-import asyncpg
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 from . import cart as carts
 from . import catalog, orders, users
+from .auth import Credentials, Db, User
 from .config import settings
 from .db import migrate_and_seed, open_pool
 from .errors import AppError
+from .genie.routes import router as genie
 from .mcp_server import db, mcp
 from .models import (
     Cart, EvalProfile, LogIn, Me, Menu, Order, OrderPreview, PlaceOrderResult, ProfileUpdate, SearchResult, SignUp,
@@ -57,24 +57,6 @@ app.add_middleware(
 async def app_error(_: Request, err: AppError) -> JSONResponse:
     headers = {"WWW-Authenticate": "Bearer"} if err.status == 401 else None
     return JSONResponse({"error": {"code": err.code, "message": err.message}}, err.status, headers)
-
-
-def pool() -> asyncpg.Pool:
-    return db.pool
-
-
-Db = Annotated[asyncpg.Pool, Depends(pool)]
-Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
-
-
-async def current_user(database: Db, credentials: Credentials) -> dict[str, Any]:
-    user = await users.user_for_token(database, credentials.credentials) if credentials else None
-    if not user:
-        raise AppError("UNAUTHORIZED", "A valid bearer token is required.", 401)
-    return user
-
-
-User = Annotated[dict[str, Any], Depends(current_user)]
 
 
 def _me(user: dict[str, Any]) -> Me:
@@ -206,6 +188,8 @@ async def track_order(order_id: str, user: User, database: Db) -> Order:
 async def cancel_order(order_id: str, user: User, database: Db) -> Order:
     return await orders.cancel(database, user, order_id)
 
+
+app.include_router(genie)
 
 # Last, because it catches every path not matched above. It serves /mcp.
 app.mount("/", mcp_app)
