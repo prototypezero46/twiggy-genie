@@ -3,13 +3,65 @@
 **Live:** [Genie website](https://twiggy-genie-tan-eight.vercel.app) ·
 [API](https://twiggy-genie-api-liart.vercel.app/docs) · MCP server at `https://twiggy-genie-api-liart.vercel.app/mcp`
 
-Order food by talking to an AI. This repository holds:
+Order food by talking to an AI. You say "a vegetarian dinner without dairy under 350", and Genie finds a dish that is safe
+for you, fills the cart, shows the order and places it only after you say yes.
 
-- **Twiggy Commerce API** (FastAPI, Postgres): accounts, restaurants, carts, orders and an order simulator.
-- **Twiggy MCP server** at `/mcp`: the same features as eight tools for Claude, Cursor or any MCP client.
-- **Genie**, the chat agent, in `backend/app/genie/`: Python, LangChain and Gemini, using those same MCP tools.
-- **Genie web app** in `web/`: a small Next.js site with the chat, cart, login and profile screens.
-- The **eval script** in `backend/evals/`: runs the 40 sample requests through Genie and scores them.
+| Part | What it is | Built with |
+| --- | --- | --- |
+| **Commerce API** | Accounts, restaurants, carts, orders and an order simulator | Python, FastAPI, Postgres |
+| **MCP server** at `/mcp` | The same features as eight tools for Cursor or any MCP client | MCP Python SDK |
+| **Genie** in `backend/app/genie/` | The chat agent. It uses those same MCP tools | LangChain, Gemini |
+| **Website** in `web/` | Chat, live cart, login and profile | Next.js |
+| **Evals** in `backend/evals/` | Runs the 40 sample requests through Genie and scores them: 39 passed | Python |
+
+[ARCHITECTURE.md](ARCHITECTURE.md) has the diagrams, the data model and the trade-offs.
+
+**On this page:** [Test logins](#test-logins) · [Feature status](#feature-status) · [Run it](#run-it) ·
+[Put it online](#put-it-online) · [Test token](#get-a-test-token) · [MCP](#connect-an-mcp-client) ·
+[Guardrails](#guardrails) · [Tests](#tests) · [Evals](#evals) · [What we built and changed](#what-we-built-and-changed) ·
+[AI usage log](#ai-usage-log)
+
+## Test logins
+
+Use these on the [live website](https://twiggy-genie-tan-eight.vercel.app). They are demo accounts with made-up details.
+
+| Email | Password | Profile |
+| --- | --- | --- |
+| `grader.veg@example.com` | `TwiggyDemo2026` | Vegetarian, allergic to peanuts, Bengaluru, budget ₹500 |
+| `grader.nonveg@example.com` | `TwiggyDemo2026` | Eats everything, no allergies, Bengaluru, budget ₹800 |
+
+Anyone can use these accounts, so you may find someone else's chats, cart or profile changes in them. For a clean start, use
+**Create an account**. The email does not have to be real. For automated tests, see [Get a test token](#get-a-test-token).
+
+Try: "something spicy under 300", then "make it two", then "yes".
+
+## Feature status
+
+| Requirement | Status | Notes |
+| --- | --- | --- |
+| M1 Accounts and profile | Done | Sign-up, login, address, diet, allergens and budget |
+| M2 Commerce API | Done | Search with all the filters, menus, carts, and orders that move from `PLACED` to `DELIVERED` |
+| M3 MCP server | Done | The eight tools, with typed inputs and outputs and a bearer token per user. Checked with MCP Inspector on the live server |
+| M4 Genie agent | Done | Multi-turn chat, one question when a request is unclear, and a preview and a yes before every order |
+| M5 Guardrails in code | Done | Allergens, diet, the second yes above ₹2,000, and hidden instructions in restaurant data |
+| M6 Evals | Done | All 40 sample requests: 39 passed. [Results](#results) |
+| G1 Streaming with tool steps | Done | |
+| G2 Remembering past orders | Not built | |
+| G3 Live order tracking | Partly | The page shows the live status beside the chat by asking every 4 seconds. It is not pushed into the chat |
+| Bonus: Hinglish | Partly | Genie understands and answers it, but sometimes uses it for an English message |
+| Bonus: voice, group orders, time or weather suggestions | Not built | |
+
+We also added saved chats, restaurant ratings, and choosing or changing a dish with a click.
+
+### Known gaps
+
+- **A price limit said in the chat can be forgotten.** This is the one failed eval. Genie still shows the price and waits for
+  a yes. Allergens and diet are enforced in code, but this limit is only followed by the model.
+- **If Gemini fails just after an order is placed,** Genie shows an error although the order went through. The order still
+  shows beside the chat.
+- **The free Gemini plan** allowed 15 calls a minute and 500 a day when this was written. After that, Genie says it has hit its
+  limit. The API and the MCP server keep working.
+- **The website has no automated tests.** It was checked by hand and with a scripted browser.
 
 ## Run it
 
@@ -46,6 +98,15 @@ npm run dev
 
 Open http://localhost:3000 and create an account.
 
+### Settings
+
+Each `.env.example` lists every setting with a safe example value. Copy it and fill in your own. The copies are ignored by git.
+
+| File | What you must fill in | Optional |
+| --- | --- | --- |
+| [`backend/.env.example`](backend/.env.example) | `DATABASE_URL`, and `GEMINI_API_KEY` for Genie | Model, simulator speed, how long a confirmation lasts, addresses |
+| [`web/.env.example`](web/.env.example) | Nothing, if the backend runs on your computer | `TWIGGY_API_URL`, the backend's address |
+
 ## Put it online
 
 These free plans were enough when this was written (December 2026).
@@ -65,14 +126,8 @@ These free plans were enough when this was written (December 2026).
 Keys are typed into Vercel's own settings and never go in this repository. Everything runs in Singapore, so the parts are
 close to each other. `backend/Dockerfile` runs the backend on any host that takes a container.
 
-Vercel pauses the backend when nobody is using it, and may run several copies when many people are. The code allows for
-both:
-
-- An order's status is worked out from the time it was placed, each time someone looks at it. So the background part of
-  the simulator is switched off on Vercel, where a pause could stop it halfway through a query.
-- After a quiet minute the backend opens new database connections (`FreshConnections` in `db.py`), because the old ones
-  may have died during the pause.
-- Genie hands its MCP requests straight to the app it is part of, so it doesn't need to know its own public address.
+Vercel pauses the backend when nobody is using it. [ARCHITECTURE.md](ARCHITECTURE.md#living-with-a-host-that-pauses) says how
+the code copes with that.
 
 ## Get a test token
 
@@ -141,40 +196,10 @@ is that assistant's job. In Genie, code in `backend/app/genie` checks it:
   and dishes that break it are refused at `add_to_cart` and `preview_order`, even if the saved profile allows them. It
   recognises the dataset's allergens and common names for them, in English and simple Hinglish.
 
-## How Genie works
+How a chat message travels through all this is in [ARCHITECTURE.md](ARCHITECTURE.md#what-happens-when-you-send-a-message).
 
-1. The browser sends the message to the Next.js server, which adds the user's token and passes it to `POST /api/chat`.
-   The token is in a cookie that page scripts can't read, and the Gemini key stays in the backend.
-2. `agent.py` loads the saved chat and connects to `/mcp` as that user. `tools.py` turns the eight MCP tools into
-   LangChain tools with the checks above.
-3. `agent.py` runs the loop: Gemini asks for a tool, the tool runs, and the result goes back to Gemini, until it answers
-   with text.
-4. Each piece of text and each tool call is streamed to the page as it happens, and the turn is saved in `chat_turns`.
-5. A user can have many chats. Each turn is saved with its `chat_id`, `GET /api/chats` lists the chats, and
-   `GET /api/chats/{id}` returns one, so an old chat can be opened and continued. The cart is shared by all of them.
-6. A search opens into a list of restaurants, and **Choose** on a dish puts it in the cart in place of the current pick.
-   `choice.py` does this with the same guarded tools and without Gemini. The order still needs a yes.
-   **Change it** on the order preview opens the same list. If the chat has no search results,
-   `GET /api/chats/{id}/options` finds dishes to offer. `web/lib/choices.ts` shows the new choice in the same preview
-   instead of as a new message.
-
-The loop uses `langchain-core` and `langchain-google-genai`. It does not use LangGraph. The full `langchain` package is
-left out because it installs LangGraph.
-
-Scripts can call `POST /api/chat` with a bearer token and `{"message": "..."}`. Add a `"chat_id"` to keep several chats apart. The last event has the model, time,
-number of tool calls and tokens used.
-
-## Choices worth knowing
-
-- **ETA** is the slowest dish's `prep_minutes` plus travel: straight-line distance × 1.3 for roads, at 25 km/h.
-- **Location:** test users, and users who send no coordinates, are placed at their city's centre.
-- **Open or closed** follows `is_open`. `open_hours` is shown but not enforced, so tests behave the same at any hour.
-- **Budget** is a preference. Going over it gives a warning and does not block the order.
-- **Fees:** there are none, so the total is the sum of the dishes.
-- **Unknown allergens:** the dataset covers dairy, egg, gluten, peanut, shellfish, soy and tree_nut. Any other allergen
-  is matched against dish names only, and the preview warns about it.
-- **Simulator:** ten simulated minutes pass per real minute (`SIM_SPEED`). An order can be cancelled for the first 30
-  seconds or so.
+Scripts can call `POST /api/chat` with a bearer token and `{"message": "..."}`. Add a `"chat_id"` to keep several chats
+apart. The last event has the model, time, number of tool calls and tokens used.
 
 ## Tests
 
@@ -309,3 +334,44 @@ What these numbers don't show:
   design holds, not that Gemini would resist an injection it had read.
 - Whether a reply admits it can't meet a request is checked by looking for words. Read `results.json` to judge the tone.
 - Each request ran once, and Gemini's answers vary, so a repeat can score a few points higher or lower.
+
+## What we built and changed
+
+Everything below was done on 26 December 2026.
+
+| Step | What changed | Pull request |
+| --- | --- | --- |
+| 1 | The commerce API and the MCP server, in Python | First commit |
+| 2 | Genie and the website. The agent was first written in TypeScript, then moved to Python with LangChain | [1](https://github.com/prototypezero46/twiggy-genie/pull/1) |
+| 3 | The eval script. It showed that orders above ₹2,000 could never be finished, and that was fixed | [2](https://github.com/prototypezero46/twiggy-genie/pull/2) |
+| 4 | Going online. Render asked for a card, so the backend moved to Vercel | [3](https://github.com/prototypezero46/twiggy-genie/pull/3), [4](https://github.com/prototypezero46/twiggy-genie/pull/4) |
+| 5 | The simulator's background loop was switched off on Vercel, which pauses the server | [5](https://github.com/prototypezero46/twiggy-genie/pull/5) |
+| 6 | Notes on every problem we faced | [6](https://github.com/prototypezero46/twiggy-genie/pull/6) |
+| 7 | A fix for a page crash when a message was sent before the saved chat had loaded | [7](https://github.com/prototypezero46/twiggy-genie/pull/7) |
+| 8 | Saved chats, restaurant ratings, and a list of every restaurant a search found | [8](https://github.com/prototypezero46/twiggy-genie/pull/8) |
+| 9 | Choosing a dish from that list with a click | [9](https://github.com/prototypezero46/twiggy-genie/pull/9) |
+| 10 | **Change it** on the order preview, as often as you like, and in every chat | [10](https://github.com/prototypezero46/twiggy-genie/pull/10), [11](https://github.com/prototypezero46/twiggy-genie/pull/11) |
+
+[The problems we have faced](the-problems-we-have-faced/notes.md) explains what went wrong along the way and how each problem
+was fixed.
+
+## AI usage log
+
+This project was built with a lot of help from AI. **Claude Code, Anthropic's coding assistant, wrote the code, the tests
+and the documents, including this one.** The repository owner directed the work.
+
+| Work | Repository owner | Claude Code |
+| --- | --- | --- |
+| Requirements | Supplied the assignment brief and dataset, and asked for the extra features | Turned them into a plan |
+| Tech stack | Chose Python with FastAPI, Neon, Next.js and Gemini, and LangChain instead of LangGraph | Suggested options, and picked the smaller libraries |
+| Code | Asked for changes, such as how **Change it** should work | Wrote the backend, MCP server, agent and website |
+| Safety rules | From the brief | Designed and wrote the checks |
+| Tests and evals | Tried the live site and reported problems | Wrote and ran the tests and the eval script, and fixed what they found |
+| Going online | Set up the Vercel, Neon and Gemini accounts, and typed in the keys | Prepared the settings and read the logs |
+| Documents | Asked for them | Wrote them |
+
+**AI inside the product:** Genie uses Google's `gemini-3.5-flash-lite` to understand messages and choose tools. Gemini did not
+write any of the code.
+
+**How the AI's work was checked:** automated backend tests against a real server and database, the 40-request eval run, and
+tests on the live site. The commits written by Claude Code say so in their messages.
